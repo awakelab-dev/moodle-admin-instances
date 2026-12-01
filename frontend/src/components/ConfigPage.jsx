@@ -672,12 +672,12 @@ export default function ConfigPage() {
           Ninguna plataforma coincide con el proveedor "{providerFilter}".
         </p>
       ) : (
-        <div className="platform-list">
+        <div className="platform-grid">
           {filteredPlatforms.map((p) => (
             <div key={p.id} className="grid gap-3.5">
             <Card className="platform-card p-4">
               <div className="platform-info">
-                <div className="platform-name">
+                <div className="platform-name" title={formatPlatformDisplayName(p.name)}>
                   {formatPlatformDisplayName(p.name)}
                   {p.provider && (
                     <span style={{ fontWeight: 400, opacity: 0.7, fontSize: '0.85em' }}> · {p.provider}</span>

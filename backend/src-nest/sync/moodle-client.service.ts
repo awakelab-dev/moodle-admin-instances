@@ -27,8 +27,18 @@ export class MoodleClient {
     });
 
     const res = await axios.post(this.endpoint, data.toString(), {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      timeout: 120000,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        // Algunos Moodle están detrás de un WAF que bloquea con 403 cualquier
+        // User-Agent de librería HTTP genérica (p. ej. el "axios/x.x.x" por
+        // defecto) antes de que la petición llegue a Moodle — identificarnos
+        // con un nombre propio evita ese bloqueo en esos casos.
+        'User-Agent': 'Aulacloner-MoodleSync/1.0 (+https://moodle-dashboard.awakelab.world)',
+      },
+      // 20 minutos: hay plataformas con cursos de cientos de alumnos donde
+      // core_enrol_get_enrolled_users tarda más que el límite anterior
+      // (2 min), cortando la sincronización a mitad de camino.
+      timeout: 1200000,
     });
 
     if (res.data && res.data.exception) {

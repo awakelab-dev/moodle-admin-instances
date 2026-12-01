@@ -918,7 +918,7 @@ function RulesTab({ flash }) {
                   onValueChange={(value) => handleTemplateChange(trigger.key, value)}
                   disabled={savingTrigger === trigger.key || !templates.length}
                 >
-                  <SelectTrigger style={{ minWidth: 220 }}>
+                  <SelectTrigger style={{ width: 280, flex: '0 0 auto' }}>
                     <SelectValue placeholder="Elegir plantilla" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1236,7 +1236,7 @@ function ConnectionTab({ flash }) {
         {platforms.map((platform) => (
           <Card key={platform.id} className="platform-card p-4">
             <div className="platform-info">
-              <div className="platform-name">{formatPlatformDisplayName(platform.name)}</div>
+              <div className="platform-name" title={formatPlatformDisplayName(platform.name)}>{formatPlatformDisplayName(platform.name)}</div>
               <div className="platform-url">
                 <Badge variant={platform.hasNotificationsApiKey ? 'secondary' : 'outline'}>
                   {platform.hasNotificationsApiKey ? 'Conectada' : 'Sin conectar'}

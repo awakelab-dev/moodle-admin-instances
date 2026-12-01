@@ -302,6 +302,18 @@ input:focus-visible {
   color: var(--color-text);
 }
 
+.sidebar-version {
+  display: block;
+  margin-top: 0.5rem;
+  text-align: center;
+  font-size: 0.7rem;
+  color: rgba(240, 243, 252, 0.4);
+}
+
+.theme-light .sidebar-version {
+  color: rgba(1, 25, 50, 0.4);
+}
+
 .app-content {
   flex: 1;
   min-width: 0;
@@ -1824,7 +1836,13 @@ input:focus-visible {
   flex-wrap: wrap;
 }
 
-.platform-list {
+/* Solo para Configuración → Plataformas (muchas filas): en horizontal, con
+   las tarjetas de una misma fila estiradas a igual altura (align-items por
+   defecto = stretch, no "start") para que no queden huecos sueltos cuando
+   una tarjeta tiene más contenido que su vecina — ver .platform-card más
+   abajo, que ancla el bloque de botones al fondo para que la diferencia de
+   contenido no se note como un hueco. */
+.platform-grid {
   display: grid;
   /* Ancho mínimo pensado para que quepan ~5 columnas en una pantalla grande
      (~1920px) y ~3 en una laptop típica (~1366px), sin breakpoints fijos —
@@ -1832,15 +1850,22 @@ input:focus-visible {
      vacío a los lados (visto por el instructor en la lista de plataformas). */
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   gap: 0.75rem;
-  align-items: start;
+}
+
+/* El resto de listas de plataformas (Gestión de Notificaciones → Conexión,
+   Seguridad): pocos elementos, en vertical — una sola columna, sin el
+   problema de alturas dispares entre columnas de una misma fila. */
+.platform-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
 }
 
 .platform-card {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 0.85rem;
-  align-items: start;
   padding-left: 1.05rem;
 }
 
@@ -1870,10 +1895,19 @@ input:focus-visible {
   gap: 0.75rem;
 }
 
+/* Una sola línea con elipsis, nunca 2: un nombre largo que envolvía a 2
+   líneas hacía esa tarjeta más alta que sus vecinas en la misma fila del
+   grid — como el grid reserva la altura de la fila según la tarjeta más
+   alta, el resto quedaba con hueco vacío debajo (visto por el usuario tanto
+   en Configuración → Plataformas como en Gestión de Notificaciones →
+   Conexión). El nombre completo sigue disponible vía title= (tooltip). */
 .platform-name {
   font-weight: 700;
   font-size: 0.92rem;
   color: var(--color-brand);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .platform-url {
@@ -1915,10 +1949,16 @@ input:focus-visible {
   gap: 0.35rem;
 }
 
+/* Siempre un dato por línea (en vez de empaquetarlos con flex-wrap): si no,
+   una tarjeta con nombre de cliente corto cabía en una sola línea y una con
+   nombre largo pasaba a dos, dando a cada tarjeta una altura distinta y
+   dejando los botones de acción a alturas distintas entre sí en la misma
+   fila del grid (visto por el usuario en la lista de Configuración →
+   Plataformas). */
 .platform-financial-grid {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem 1rem;
+  flex-direction: column;
+  gap: 0.3rem;
   font-size: 0.74rem;
   color: var(--color-brand-strong);
 }
@@ -1934,6 +1974,12 @@ input:focus-visible {
   gap: 0.45rem;
   flex-wrap: wrap;
   justify-content: flex-start;
+  /* Ancla los botones al fondo de la tarjeta: en .platform-grid, donde las
+     tarjetas de una fila se estiran a la misma altura, esto hace que el
+     espacio de sobra quede ARRIBA de los botones (entre el contenido y las
+     acciones) en vez de aparecer como un hueco raro tras los botones — así
+     la fila queda proporcionada aunque el contenido varíe en longitud. */
+  margin-top: auto;
 }
 
 .platform-sync-progress {

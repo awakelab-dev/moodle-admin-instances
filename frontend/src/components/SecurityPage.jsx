@@ -257,7 +257,7 @@ function SecurityConnectionTab({ flash }) {
         {platforms.map((platform) => (
           <Card key={platform.id} className="platform-card p-4">
             <div className="platform-info">
-              <div className="platform-name">{formatPlatformDisplayName(platform.name)}</div>
+              <div className="platform-name" title={formatPlatformDisplayName(platform.name)}>{formatPlatformDisplayName(platform.name)}</div>
               <div className="platform-url">
                 <Badge variant={platform.hasSecurityApiKey ? 'secondary' : 'outline'}>
                   {platform.hasSecurityApiKey ? 'Key generada' : 'Sin conectar'}

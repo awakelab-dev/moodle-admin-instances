@@ -15,6 +15,7 @@ import {
 import LoginPage from './components/LoginPage';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { version as appVersion } from '../package.json';
 
 // Cada pantalla pesada (gráficos, tablas) se carga solo cuando se navega a
 // ella, en vez de ir toda en el bundle inicial.
@@ -436,6 +437,7 @@ export default function App() {
               Cerrar sesión
             </Button>
           </div>
+          <span className="sidebar-version">v{appVersion}</span>
         </div>
       </aside>
 
