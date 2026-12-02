@@ -3,7 +3,7 @@
 // vistas (sin react-router, solo estado local `view`) y el sidebar con sus
 // tres categorías colapsables.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ChevronDown, LayoutDashboard, HardDrive, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, HardDrive, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog } from 'lucide-react';
 import {
   clearAuthSession,
   getCurrentUser,
@@ -29,6 +29,7 @@ const SecurityPage = lazy(() => import('./components/SecurityPage'));
 const ConfigPage = lazy(() => import('./components/ConfigPage'));
 const UsersPage = lazy(() => import('./components/UsersPage'));
 const PlansPage = lazy(() => import('./components/PlansPage'));
+const AccountPage = lazy(() => import('./components/AccountPage'));
 const ROLE_LABELS = {
   admin: 'Acceso total',
   limited: 'Sin sincronización',
@@ -171,7 +172,7 @@ export default function App() {
   // quedó guardada de una sesión anterior con otro rol), se le manda al
   // Dashboard en vez de dejarle ver una pantalla a la que no debería llegar.
   const ADMIN_ONLY_VIEWS = new Set(['global', 'detail', 'config', 'users', 'plans', 'notifications']);
-  const CONFIG_VIEWER_VIEWS = new Set(['global', 'detail']);
+  const CONFIG_VIEWER_VIEWS = new Set(['global', 'detail', 'account']);
   let resolvedView = view === 'detail' && !selectedPlatform ? 'global' : view;
   if (isConfigViewer) {
     if (!CONFIG_VIEWER_VIEWS.has(resolvedView)) resolvedView = 'global';
@@ -234,6 +235,7 @@ export default function App() {
     config: <ConfigPage />,
     users: <UsersPage />,
     plans: <PlansPage />,
+    account: <AccountPage currentUser={currentUser} />,
   };
 
   if (authLoading) {
@@ -443,9 +445,21 @@ export default function App() {
                 {ROLE_LABELS[currentUser.role] || currentUser.role}
               </span>
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={handleLogout}>
-              Cerrar sesión
-            </Button>
+            <div className="session-actions">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setView('account')}
+                title="Cambiar mi contraseña"
+              >
+                <UserCog size={14} />
+                Mi cuenta
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={handleLogout}>
+                Cerrar sesión
+              </Button>
+            </div>
           </div>
           <span className="sidebar-version">v{appVersion}</span>
         </div>

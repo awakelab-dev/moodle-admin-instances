@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -97,5 +97,19 @@ export class AuthService {
     if (publicUser.role !== payload.role) return null;
 
     return publicUser;
+  }
+
+  // Cambio de la propia contraseña por el usuario autenticado (distinto del
+  // reset que puede hacer un admin desde Usuarios — aquí hace falta conocer
+  // la contraseña actual, no hay bypass de rol).
+  async changeOwnPassword(userId: string, currentPassword: string, newPassword: string): Promise<void> {
+    const user = await this.prisma.authUser.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('Usuario no encontrado.');
+
+    const ok = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!ok) throw new BadRequestException('La contraseña actual no es correcta.');
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await this.prisma.authUser.update({ where: { id: userId }, data: { passwordHash } });
   }
 }

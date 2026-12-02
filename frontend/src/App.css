@@ -516,6 +516,15 @@ input:focus-visible {
   color: var(--color-accent);
 }
 
+.session-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.session-actions > button {
+  flex: 1;
+}
+
 .table-search,
 .test-result,
 .cat-badge {

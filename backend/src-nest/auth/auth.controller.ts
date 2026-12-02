@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Post, UnauthorizedException } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { PublicUser } from './auth.service';
@@ -30,5 +31,13 @@ export class AuthController {
   @Get('me')
   async me(@CurrentUser() user: PublicUser) {
     return user;
+  }
+
+  // Cambio de la propia contraseña — cualquier usuario autenticado, de
+  // cualquier rol, puede usarlo sobre su propia cuenta.
+  @Post('change-password')
+  async changePassword(@CurrentUser() user: PublicUser, @Body() dto: ChangePasswordDto) {
+    await this.authService.changeOwnPassword(user.id, dto.currentPassword, dto.newPassword);
+    return { message: 'Contraseña actualizada.' };
   }
 }
