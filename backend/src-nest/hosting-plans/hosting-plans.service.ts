@@ -1,5 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { UpsertHostingPlanDto } from './dto/upsert-hosting-plan.dto';
+import { UpsertIpcRateDto } from './dto/upsert-ipc-rate.dto';
+import { UpsertExtraGbRateDto } from './dto/upsert-extra-gb-rate.dto';
 
 export interface HostingPlanWithPricing {
   key: string;
@@ -31,6 +34,14 @@ export interface HostingExtraGbRateWithPricing {
 // años se irá actualizando conforme salgan los datos"). Standalone (no
 // método de instancia) para poder reutilizarla tanto con un HostingPlan
 // como con el HostingExtraGbRate, que no comparten tabla.
+//
+// IMPORTANTE: se redondea a céntimos DESPUÉS DE CADA AÑO, no solo al final
+// de la cadena — la tabla de referencia que mandó el cliente (en Excel)
+// calcula así (cada año parte del precio YA REDONDEADO del anterior), y
+// mantener precisión completa entre pasos desajusta el resultado un
+// céntimo a partir del 2º/3º año compuesto (encontrado por QA el
+// 2026-12-02: la app daba 662,50 €/681,71 € en 2027/2028 donde el Excel
+// da 662,49 €/681,70 €).
 function computePriceWithIpc(
   basePriceEur: number,
   baseYear: number,
@@ -43,7 +54,7 @@ function computePriceWithIpc(
   for (let year = baseYear + 1; year <= targetYear; year++) {
     const rate = ratesByYear.get(year);
     if (rate !== undefined) lastKnownRate = rate;
-    price = price * (1 + lastKnownRate / 100);
+    price = Math.round(price * (1 + lastKnownRate / 100) * 100) / 100;
   }
   return price;
 }
@@ -104,5 +115,54 @@ export class HostingPlansService {
   async listIpcRates() {
     const rates = await this.prisma.hostingIpcRate.findMany({ orderBy: { year: 'asc' } });
     return rates.map((r) => ({ year: r.year, ratePercent: Number(r.ratePercent) }));
+  }
+
+  // --- Mutaciones (sección "Planes", solo admin) ---------------------------
+
+  async createPlan(dto: UpsertHostingPlanDto) {
+    const existing = await this.prisma.hostingPlan.findUnique({ where: { key: dto.key } });
+    if (existing) throw new ConflictException(`Ya existe un plan con la clave "${dto.key}".`);
+    return this.prisma.hostingPlan.create({ data: dto });
+  }
+
+  async updatePlan(key: string, dto: Partial<UpsertHostingPlanDto>) {
+    await this.getPlanOrThrow(key);
+    return this.prisma.hostingPlan.update({ where: { key }, data: dto });
+  }
+
+  async deletePlan(key: string) {
+    await this.getPlanOrThrow(key);
+    const inUse = await this.prisma.platform.count({ where: { hostingPlanKey: key } });
+    if (inUse > 0) {
+      throw new ConflictException(
+        `No se puede borrar: ${inUse} plataforma(s) tienen asignado este plan.`,
+      );
+    }
+    await this.prisma.hostingPlan.delete({ where: { key } });
+    return { message: `Plan "${key}" eliminado.` };
+  }
+
+  private async getPlanOrThrow(key: string) {
+    const plan = await this.prisma.hostingPlan.findUnique({ where: { key } });
+    if (!plan) throw new NotFoundException(`No existe un plan con la clave "${key}".`);
+    return plan;
+  }
+
+  async upsertIpcRate(year: number, dto: UpsertIpcRateDto) {
+    return this.prisma.hostingIpcRate.upsert({
+      where: { year },
+      create: { year, ratePercent: dto.ratePercent },
+      update: { ratePercent: dto.ratePercent },
+    });
+  }
+
+  // Solo hay una fila de referencia de "pago por uso extra" — se actualiza
+  // la existente, o se crea si todavía no hay ninguna (entorno nuevo).
+  async upsertExtraGbRate(dto: UpsertExtraGbRateDto) {
+    const existing = await this.prisma.hostingExtraGbRate.findFirst();
+    if (existing) {
+      return this.prisma.hostingExtraGbRate.update({ where: { id: existing.id }, data: dto });
+    }
+    return this.prisma.hostingExtraGbRate.create({ data: dto });
   }
 }

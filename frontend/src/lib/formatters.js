@@ -48,6 +48,28 @@ export function formatCurrency(value, currency = 'USD') {
   }
 }
 
+// Igual que formatCurrency pero siempre con 2 decimales (nunca "681,7" en
+// vez de "681,70") — se usa en los importes de hosting/IPC, donde un
+// céntimo de diferencia importa para cuadrar con la tabla de referencia del
+// cliente; formatCurrency se deja igual (0-2 decimales) para no afectar al
+// resto de la app, que depende de que un importe redondo no muestre ",00".
+export function formatCurrencyPrecise(value, currency = 'EUR') {
+  if (!Number.isFinite(Number(value))) return '—';
+  try {
+    return new Intl.NumberFormat('es-CL', {
+      style: 'currency',
+      currency: currency || 'EUR',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Number(value));
+  } catch {
+    return `${new Intl.NumberFormat('es-CL', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Number(value))} ${currency || ''}`.trim();
+  }
+}
+
 // Obtiene solo el símbolo/prefijo de moneda (p. ej. "$", "US$") sin el
 // monto, para poder anteponerlo manualmente en `formatCurrencyCompact`.
 function getCurrencyPrefix(currency = 'USD') {

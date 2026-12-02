@@ -1,4 +1,4 @@
-import { IsBoolean, IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
 
 // Datos requeridos para registrar una nueva plataforma Moodle: nombre, URL
 // del sitio y token del Web Service. monthlyCharge/isActive son opcionales
@@ -45,7 +45,11 @@ export class CreatePlatformDto {
   @IsString()
   clientName?: string;
 
-  @IsOptional()
+  // Obligatorio solo al CREAR (ver UpdatePlatformDto, que vuelve opcional
+  // todo lo heredado vía PartialType — esto no bloquea editar una plataforma
+  // vieja que todavía no tenga plan asignado). Pedido por el instructor: ya
+  // no existe la posibilidad de dar de alta una plataforma sin plan.
+  @IsNotEmpty()
   @IsString()
-  hostingPlanKey?: string;
+  hostingPlanKey: string;
 }

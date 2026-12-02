@@ -20,14 +20,13 @@ import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { formatPlatformDisplayName } from '@/lib/utils';
-import { formatCurrency } from '@/lib/formatters';
+import { formatCurrency, formatCurrencyPrecise } from '@/lib/formatters';
 import ConfirmDialog from './ConfirmDialog';
 
 const EMPTY_FORM = {
   name: '',
   url: '',
   token: '',
-  monthlyCharge: '',
   provider: '',
   cif: '',
   clientName: '',
@@ -304,10 +303,6 @@ export default function ConfigPage() {
       name: p.name,
       url: p.url,
       token: '',
-      monthlyCharge:
-        p.monthlyCharge === null || p.monthlyCharge === undefined
-          ? ''
-          : String(p.monthlyCharge),
       provider: p.provider || '',
       cif: p.cif || '',
       clientName: p.clientName || '',
@@ -326,23 +321,10 @@ export default function ConfigPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     try {
-      const trimmedMonthlyCharge = String(form.monthlyCharge ?? '').trim();
-
-      if (trimmedMonthlyCharge && Number(trimmedMonthlyCharge) < 0) {
-        flash('El monto mensual debe ser mayor o igual a 0.', 'error');
-        return;
-      }
-
-      // El backend espera monthlyCharge como número (o ausente si no se
-      // configuró ninguno) — el campo del formulario siempre llega como
-      // string, así que hay que convertirlo antes de enviarlo.
-      const normalizedMonthlyCharge = trimmedMonthlyCharge ? Number(trimmedMonthlyCharge) : undefined;
-
       if (editingId !== null) {
         const payload = {
           name: form.name,
           url: form.url,
-          monthlyCharge: normalizedMonthlyCharge,
           provider: form.provider.trim(),
           cif: form.cif.trim(),
           clientName: form.clientName.trim(),
@@ -358,11 +340,14 @@ export default function ConfigPage() {
           flash('Todos los campos son requeridos.', 'error');
           return;
         }
+        if (!form.hostingPlanKey) {
+          flash('Elige un plan de hosting — ya no se puede dar de alta una plataforma sin plan.', 'error');
+          return;
+        }
 
         await addPlatform({
           ...form,
-          monthlyCharge: normalizedMonthlyCharge,
-          hostingPlanKey: form.hostingPlanKey || undefined,
+          hostingPlanKey: form.hostingPlanKey,
         });
         flash('Plataforma agregada.');
       }
@@ -580,20 +565,6 @@ export default function ConfigPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid gap-1.5">
-              <Label>Monto mensual cobrado <span className="form-hint">(heredado, opcional si ya hay plan)</span></Label>
-              <Input
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="Ej: 120"
-                autoComplete="off"
-                value={form.monthlyCharge}
-                onChange={(e) =>
-                  setForm({ ...form, monthlyCharge: e.target.value })
-                }
-              />
-            </div>
           </div>
           <div className="flex flex-wrap justify-end gap-2.5">
             <Button type="submit">
@@ -725,10 +696,10 @@ export default function ConfigPage() {
                             Plan: <strong>{plan.name} ({plan.diskGb} GB)</strong>
                           </span>
                           <span>
-                            Precio sin IPC: <strong>{formatCurrency(plan.priceWithoutIpc, 'EUR')}</strong>
+                            Precio sin IPC: <strong>{formatCurrencyPrecise(plan.priceWithoutIpc, 'EUR')}</strong>
                           </span>
                           <span>
-                            Precio con IPC ({plan.currentYear}): <strong>{formatCurrency(plan.priceWithIpc, 'EUR')}</strong>
+                            Precio con IPC ({plan.currentYear}): <strong>{formatCurrencyPrecise(plan.priceWithIpc, 'EUR')}</strong>
                           </span>
                         </div>
                       </div>

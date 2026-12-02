@@ -188,10 +188,41 @@ export const testPlatform = (id) =>
 // esperar a que llegue de verdad; el backend usa el año real si no se pasa.
 export const getHostingPlans = (year) =>
   cachedRequest(`hosting-plans:${year || ''}`, () => request(buildPath('/hosting-plans', year ? { year } : {}), { cache: 'no-store' }));
+export const getHostingIpcRates = () =>
+  cachedRequest('hosting-ipc-rates', () => request('/hosting-plans/ipc-rates', { cache: 'no-store' }));
 export const getHostingExtraGbRate = (year) =>
   cachedRequest(`hosting-extra-gb-rate:${year || ''}`, () =>
     request(buildPath('/hosting-plans/extra-gb-rate', year ? { year } : {}), { cache: 'no-store' }),
   );
+
+/* ─── Planes de hosting (mutaciones, solo superadmin) ─── */
+export const createHostingPlan = (data) =>
+  request('/hosting-plans', { method: 'POST', body: JSON.stringify(data) }).then((result) => {
+    invalidateCache('hosting-plans');
+    return result;
+  });
+export const updateHostingPlan = (key, data) =>
+  request(`/hosting-plans/${key}`, { method: 'PATCH', body: JSON.stringify(data) }).then((result) => {
+    invalidateCache('hosting-plans');
+    return result;
+  });
+export const deleteHostingPlan = (key) =>
+  request(`/hosting-plans/${key}`, { method: 'DELETE' }).then((result) => {
+    invalidateCache('hosting-plans');
+    return result;
+  });
+export const upsertHostingIpcRate = (year, ratePercent) =>
+  request(`/hosting-plans/ipc-rates/${year}`, { method: 'PUT', body: JSON.stringify({ ratePercent }) }).then((result) => {
+    invalidateCache('hosting-plans');
+    invalidateCache('hosting-extra-gb-rate');
+    invalidateCache('hosting-ipc-rates');
+    return result;
+  });
+export const upsertHostingExtraGbRate = (data) =>
+  request('/hosting-plans/extra-gb-rate', { method: 'PUT', body: JSON.stringify(data) }).then((result) => {
+    invalidateCache('hosting-extra-gb-rate');
+    return result;
+  });
 
 /* ─── Users (gestión, solo superadmin) ─── */
 export const getUsers = () => request('/users', { cache: 'no-store' });

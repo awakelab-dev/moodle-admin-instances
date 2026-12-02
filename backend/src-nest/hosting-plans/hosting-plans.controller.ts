@@ -1,10 +1,16 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { HostingPlansService } from './hosting-plans.service';
+import { UpsertHostingPlanDto } from './dto/upsert-hosting-plan.dto';
+import { UpsertIpcRateDto } from './dto/upsert-ipc-rate.dto';
+import { UpsertExtraGbRateDto } from './dto/upsert-extra-gb-rate.dto';
+import { Roles } from '../common/decorators/roles.decorator';
 
 // Catálogo de planes de hosting (BASIC/PROFESSIONAL/EXPERT) con el precio ya
-// calculado del año en curso (con y sin IPC) — abierto a cualquier usuario
-// autenticado (igual que GET /platforms): tanto Configuración → Plataformas
-// como la tabla de Administración y config_viewer lo necesitan en lectura.
+// calculado del año en curso (con y sin IPC) — las rutas GET están abiertas a
+// cualquier usuario autenticado (igual que GET /platforms): tanto
+// Configuración → Plataformas como la tabla de Administración y
+// config_viewer lo necesitan en lectura. Las mutaciones (sección "Planes")
+// son solo de superadmin.
 @Controller('hosting-plans')
 export class HostingPlansController {
   constructor(private hostingPlans: HostingPlansService) {}
@@ -22,5 +28,35 @@ export class HostingPlansController {
   @Get('extra-gb-rate')
   extraGbRate(@Query('year') year?: string) {
     return this.hostingPlans.getExtraGbRate(year ? Number(year) : undefined);
+  }
+
+  @Post()
+  @Roles('admin')
+  createPlan(@Body() dto: UpsertHostingPlanDto) {
+    return this.hostingPlans.createPlan(dto);
+  }
+
+  @Patch(':key')
+  @Roles('admin')
+  updatePlan(@Param('key') key: string, @Body() dto: Partial<UpsertHostingPlanDto>) {
+    return this.hostingPlans.updatePlan(key, dto);
+  }
+
+  @Delete(':key')
+  @Roles('admin')
+  deletePlan(@Param('key') key: string) {
+    return this.hostingPlans.deletePlan(key);
+  }
+
+  @Put('ipc-rates/:year')
+  @Roles('admin')
+  upsertIpcRate(@Param('year') year: string, @Body() dto: UpsertIpcRateDto) {
+    return this.hostingPlans.upsertIpcRate(Number(year), dto);
+  }
+
+  @Put('extra-gb-rate')
+  @Roles('admin')
+  upsertExtraGbRate(@Body() dto: UpsertExtraGbRateDto) {
+    return this.hostingPlans.upsertExtraGbRate(dto);
   }
 }

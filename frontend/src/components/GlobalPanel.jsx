@@ -18,6 +18,7 @@ import { formatPlatformDisplayName } from '@/lib/utils';
 import {
   formatGigabytes,
   formatCurrency,
+  formatCurrencyPrecise,
   formatCurrencyCompact,
   formatMonthLabel,
   getQuarterKey,
@@ -56,11 +57,6 @@ ChartJS.defaults.set('plugins.datalabels', { display: false });
 // fechas). Es la pantalla principal a la que se llega desde el sidebar; desde aquí se
 // navega al detalle de una plataforma (Insights/Histórico/Top Users) o a Configuración.
 const CHART_FONT_FAMILY = "'Poppins', sans-serif";
-// Años con IPC conocido/estimado en la tabla que mandó el cliente (2025 es
-// el real, el resto provisional con el mismo 2,90% hasta tener el dato
-// real de cada año) — el selector de "Precios del año" solo ofrece elegir
-// entre estos, para no previsualizar un año sin ningún dato de IPC cargado.
-const PRICING_YEAR_OPTIONS = [2025, 2026, 2027, 2028];
 const PLATFORM_COLORS = [
   '#19F7F1',
   '#0FCED3',
@@ -383,27 +379,100 @@ function isHorizontalChartLabelArea(position, chart) {
 // ej. Ibecon (plan PROFESSIONAL, 50GB) usando solo 30GB gasta el precio
 // base del plan (no se le cambia de plan), pero si llegase a usar 60GB
 // pagaría el base + 10GB extra al precio de la tabla de uso extra.
-function computeSpend(platform, hostingPlans, extraGbRate) {
-  const plan = hostingPlans.find((hp) => hp.key === platform.hostingPlanKey);
+// plan.priceWithIpc y extraGbRate.priceWithIpc son precios ANUALES (misma
+// tabla que mandó el cliente, "TABLA PLANES Y PRECIOS HOSTING: EVOLUCIÓN DE
+// PRECIOS" — Basic 2026 = 643,82 €/año, no al mes). Para un GASTO MENSUAL
+// hay que dividir ambos entre 12 antes de combinarlos con el excedente de
+// ese mes; de lo contrario "Gasto mensual" salía igual al precio anual
+// completo (bug encontrado por QA el 2026-12-02).
+const MONTHS_PER_YEAR = 12;
+
+// Gasto MENSUAL de un GB concreto bajo un plan (no necesariamente el actual
+// de la plataforma): precio base del plan prorrateado al mes + GB que
+// superan su límite al precio de "pago por uso extra" de ese mismo año,
+// también prorrateado al mes. Reutilizada para el mes seleccionado, el
+// acumulado del año y la proyección de fin de año.
+function computeSpendForGb(gb, plan, extraGbRate) {
   if (!plan) return null;
-  const overGb = Math.max(0, (platform.currentStorageGb || 0) - plan.diskGb);
-  const extraWithIpc = extraGbRate ? overGb * extraGbRate.priceWithIpc : 0;
-  const extraWithoutIpc = extraGbRate ? overGb * extraGbRate.priceWithoutIpc : 0;
+  const overGb = Math.max(0, (gb || 0) - plan.diskGb);
+  const monthlyBase = plan.priceWithIpc / MONTHS_PER_YEAR;
+  const monthlyExtraRate = extraGbRate ? extraGbRate.priceWithIpc / MONTHS_PER_YEAR : 0;
+  const extraWithIpc = overGb * monthlyExtraRate;
   return {
     plan,
     overGb,
-    withIpc: Math.round((plan.priceWithIpc + extraWithIpc) * 100) / 100,
-    withoutIpc: Math.round((plan.priceWithoutIpc + extraWithoutIpc) * 100) / 100,
+    extraWithIpc: Math.round(extraWithIpc * 100) / 100,
+    withIpc: Math.round((monthlyBase + extraWithIpc) * 100) / 100,
   };
+}
+
+function computeSpend(platform, hostingPlans, extraGbRate) {
+  const plan = hostingPlans.find((hp) => hp.key === platform.hostingPlanKey);
+  if (!plan) return null;
+  return computeSpendForGb(platform.currentStorageGb, plan, extraGbRate);
+}
+
+// Suma el "Gasto mensual" real (plan + excedente) de enero del año dado hasta
+// el mes indicado (inclusive), usando solo los meses que tengan snapshot —
+// los meses sin dato se omiten de la suma, no se interpolan.
+function computeYearToDateSpend(points, plan, extraGbRate, year, uptoMonth) {
+  if (!plan) return null;
+  let total = 0;
+  let monthsCounted = 0;
+  for (let m = 1; m <= uptoMonth; m++) {
+    const key = `${year}-${String(m).padStart(2, '0')}`;
+    const point = (points || []).find((p) => p.month === key);
+    if (!point) continue;
+    const spend = computeSpendForGb(Number(point.totalGb || 0), plan, extraGbRate);
+    total += spend.withIpc;
+    monthsCounted++;
+  }
+  return {
+    total: Math.round(total * 100) / 100,
+    monthsCounted,
+    monthsExpected: uptoMonth,
+  };
+}
+
+// Regresión lineal simple (GB por mes) sobre los meses disponibles del año en
+// curso, extrapolada a diciembre — sirve para avisar si convendría subir de
+// plan antes de que acabe el año, no es un dato real.
+function linearRegressionSlope(xs, ys) {
+  const n = xs.length;
+  const meanX = xs.reduce((a, b) => a + b, 0) / n;
+  const meanY = ys.reduce((a, b) => a + b, 0) / n;
+  let num = 0;
+  let den = 0;
+  for (let i = 0; i < n; i++) {
+    num += (xs[i] - meanX) * (ys[i] - meanY);
+    den += (xs[i] - meanX) ** 2;
+  }
+  const slope = den === 0 ? 0 : num / den;
+  return { slope, intercept: meanY - slope * meanX };
+}
+
+function computeYearEndProjection(points, plan, extraGbRate, year) {
+  const yearPoints = (points || [])
+    .filter((p) => p.month?.startsWith(`${year}-`))
+    .map((p) => ({ monthIndex: Number(p.month.slice(5, 7)), gb: Number(p.totalGb || 0) }))
+    .sort((a, b) => a.monthIndex - b.monthIndex);
+  if (yearPoints.length < 2 || !plan) return null;
+  const { slope, intercept } = linearRegressionSlope(
+    yearPoints.map((p) => p.monthIndex),
+    yearPoints.map((p) => p.gb)
+  );
+  const projectedGb = Math.max(0, slope * 12 + intercept);
+  const spend = computeSpendForGb(projectedGb, plan, extraGbRate);
+  return { projectedGb: Math.round(projectedGb * 100) / 100, ...spend };
 }
 
 // Exporta a Excel los mismos datos que ahora se ven directamente en el
 // Gráfico 1 (CIF/cliente/plan/precio por plataforma, ver etiquetas del eje Y
 // y del valor sobre cada barra) — sin tabla aparte, pedido explícitamente:
 // los campos nuevos van DENTRO de este gráfico, no en una sección nueva.
-async function exportStorageChartToExcel(currentPlatforms, hostingPlans, extraGbRate) {
+async function exportStorageChartToExcel(adminTableRows, selectedMonth) {
   await downloadXlsx({
-    filename: `administracion-${new Date().toISOString().slice(0, 10)}.xlsx`,
+    filename: `administracion-${selectedMonth || new Date().toISOString().slice(0, 7)}.xlsx`,
     sheetName: 'Administración',
     columns: [
       { header: 'CIF', key: 'cif', width: 16 },
@@ -411,23 +480,26 @@ async function exportStorageChartToExcel(currentPlatforms, hostingPlans, extraGb
       { header: 'Plataforma', key: 'name', width: 28 },
       { header: 'Plan contratado', key: 'plan', width: 18 },
       { header: 'GB ocupados', key: 'usedGb', width: 14 },
-      { header: 'GB sobre el límite', key: 'overGb', width: 16 },
-      { header: 'Gasto sin IPC', key: 'withoutIpc', width: 16 },
-      { header: 'Gasto con IPC', key: 'withIpc', width: 16 },
+      { header: 'Saldo', key: 'balance', width: 14 },
+      { header: 'Gasto mensual', key: 'withIpc', width: 16 },
+      { header: 'Recargo por excedente', key: 'extraWithIpc', width: 18 },
+      { header: 'Acumulado año', key: 'ytdTotal', width: 16 },
+      { header: 'Proyección fin de año (GB)', key: 'projectedGb', width: 20 },
+      { header: 'Proyección fin de año (gasto)', key: 'projectedSpend', width: 20 },
     ],
-    rows: currentPlatforms.map((p) => {
-      const spend = computeSpend(p, hostingPlans, extraGbRate);
-      return {
-        cif: p.cif || '',
-        clientName: p.clientName || '',
-        name: formatPlatformDisplayName(p.name),
-        plan: spend?.plan.name || '',
-        usedGb: Math.round((p.currentStorageGb || 0) * 100) / 100,
-        overGb: spend ? Math.round(spend.overGb * 100) / 100 : '',
-        withoutIpc: spend?.withoutIpc ?? '',
-        withIpc: spend?.withIpc ?? '',
-      };
-    }),
+    rows: adminTableRows.map((row) => ({
+      cif: row.platform.cif || '',
+      clientName: row.platform.clientName || '',
+      name: formatPlatformDisplayName(row.platform.name),
+      plan: row.plan?.name || '',
+      usedGb: row.monthGb !== null ? Math.round(row.monthGb * 100) / 100 : '',
+      balance: row.spend ? Math.round((row.spend.plan.diskGb - row.monthGb) * 100) / 100 : '',
+      withIpc: row.spend?.withIpc ?? '',
+      extraWithIpc: row.spend?.extraWithIpc ?? '',
+      ytdTotal: row.ytd?.total ?? '',
+      projectedGb: row.projection?.projectedGb ?? '',
+      projectedSpend: row.projection?.withIpc ?? '',
+    })),
   });
 }
 
@@ -450,22 +522,25 @@ export default function GlobalPanel({
   userRole,
 }) {
   const isConfigViewer = userRole === 'config_viewer';
-  const CURRENT_YEAR = new Date().getFullYear();
-  // Previsualizador de año: por defecto el año real, pero se puede adelantar
-  // a 2027/2028 (sin esperar a que llegue la fecha) para ver cómo quedaría
-  // el gasto con el IPC acumulado de esos años.
-  const [pricingYear, setPricingYear] = useState(CURRENT_YEAR);
+  const CURRENT_MONTH_KEY = new Date().toISOString().slice(0, 7);
+  // Mes de referencia de la tabla de Administración (GB, saldo, gasto,
+  // acumulado y proyección) — por defecto el mes actual, pero se puede ver
+  // cualquier mes con snapshot disponible (ver availableMonths más abajo).
+  // El año para el precio con IPC sale de este mes, no de un selector aparte.
+  const [selectedMonth, setSelectedMonth] = useState(CURRENT_MONTH_KEY);
+  const selectedMonthYear = Number(selectedMonth?.slice(0, 4)) || new Date().getFullYear();
+  const selectedMonthNum = Number(selectedMonth?.slice(5, 7)) || 1;
   const [hostingPlans, setHostingPlans] = useState([]);
   const [extraGbRate, setExtraGbRate] = useState(null);
 
   useEffect(() => {
-    getHostingPlans(pricingYear)
+    getHostingPlans(selectedMonthYear)
       .then(setHostingPlans)
       .catch(() => setHostingPlans([]));
-    getHostingExtraGbRate(pricingYear)
+    getHostingExtraGbRate(selectedMonthYear)
       .then(setExtraGbRate)
       .catch(() => setExtraGbRate(null));
-  }, [pricingYear]);
+  }, [selectedMonthYear]);
   // Mismo motivo que en InsightsTab.jsx: Chart.js no lee variables CSS, así
   // que hace falta este set aparte para que los 3 gráficos sigan siendo
   // legibles con el tema claro. Los colores POR PLATAFORMA (PLATFORM_COLORS,
@@ -672,6 +747,70 @@ export default function GlobalPanel({
     return orderedPlatforms;
   }, [storageHistory, currentPlatforms]);
 
+  // Puntos mensuales {month, totalGb} de cada plataforma, indexados por
+  // `source` (la URL) — fuente única para GB del mes elegido, acumulado
+  // anual y proyección en la tabla de Administración de más abajo.
+  const historyPointsBySource = useMemo(() => {
+    const historyPlatforms = Array.isArray(storageHistory?.platforms)
+      ? storageHistory.platforms
+      : [];
+    return new Map(historyPlatforms.map((platform) => [platform.source, platform.points || []]));
+  }, [storageHistory]);
+
+  // Meses con al menos un snapshot en cualquier plataforma, para el selector
+  // de "Mes" de la tabla de Administración — si el mes actual todavía no
+  // tiene snapshot (plataforma recién sincronizada o aún no corre el cron de
+  // este mes), se añade igualmente para poder ver el storage en vivo.
+  const adminMonthOptions = useMemo(() => {
+    const months = new Set((storageHistory?.points || []).map((p) => p.month));
+    months.add(CURRENT_MONTH_KEY);
+    return Array.from(months).sort().reverse();
+  }, [storageHistory, CURRENT_MONTH_KEY]);
+
+  useEffect(() => {
+    if (!adminMonthOptions.length) return;
+    if (!adminMonthOptions.includes(selectedMonth)) {
+      setSelectedMonth(adminMonthOptions[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminMonthOptions]);
+
+  // GB del mes elegido por plataforma (con fallback al storage en vivo si es
+  // el mes actual y aún no hay snapshot de ese mes) — fuente única tanto
+  // para la tabla de Administración como para las barras del Gráfico 1, así
+  // ambas muestran siempre el mismo dato.
+  const monthGbBySource = useMemo(() => {
+    const map = new Map();
+    currentPlatforms.forEach((platform) => {
+      const points = historyPointsBySource.get(platform.source) || [];
+      const monthPoint = points.find((p) => p.month === selectedMonth);
+      const gb =
+        monthPoint != null
+          ? Number(monthPoint.totalGb || 0)
+          : selectedMonth === CURRENT_MONTH_KEY
+          ? platform.currentStorageGb
+          : null;
+      map.set(platform.source, gb);
+    });
+    return map;
+  }, [currentPlatforms, historyPointsBySource, selectedMonth, CURRENT_MONTH_KEY]);
+
+  // Una fila por plataforma con todo lo que necesita la tabla de
+  // Administración: GB del mes elegido, gasto de ese mes, acumulado del año
+  // hasta ese mes y proyección a diciembre del mismo año.
+  const adminTableRows = useMemo(() => {
+    return currentPlatforms.map((platform) => {
+      const points = historyPointsBySource.get(platform.source) || [];
+      const monthGb = monthGbBySource.get(platform.source) ?? null;
+      const plan = hostingPlans.find((hp) => hp.key === platform.hostingPlanKey) || null;
+      const spend =
+        plan && monthGb !== null ? computeSpendForGb(monthGb, plan, extraGbRate) : null;
+      const ytd = plan ? computeYearToDateSpend(points, plan, extraGbRate, selectedMonthYear, selectedMonthNum) : null;
+      const projection = plan ? computeYearEndProjection(points, plan, extraGbRate, selectedMonthYear) : null;
+      return { platform, monthGb, plan, spend, ytd, projection };
+    });
+  }, [currentPlatforms, historyPointsBySource, monthGbBySource, hostingPlans, extraGbRate, selectedMonthYear, selectedMonthNum]);
+
 
   const isGlobalHistoryFullRangeSelected =
     globalStorageHistoryGroupedPoints.length > 0 &&
@@ -772,20 +911,41 @@ export default function GlobalPanel({
     [marginChartPlatforms]
   );
 
+  // Mismas plataformas que storageChartPlatforms (el "Top N"/"Todas" se
+  // sigue decidiendo por el storage EN VIVO, no cambia con el mes elegido),
+  // pero reordenadas de mayor a menor según el GB del mes elegido — si no,
+  // al cambiar de mes las barras quedaban en el orden de "ahora mismo" y una
+  // barra más corta aparecía encima de una más larga (visto por QA el
+  // 2026-12-02). El color de cada plataforma no se recalcula aquí, viaja
+  // con su objeto, así que no cambia al reordenar.
+  const monthSortedStorageChartPlatforms = useMemo(() => {
+    return [...storageChartPlatforms].sort((a, b) => {
+      const gbA = monthGbBySource.get(a.source) ?? -1;
+      const gbB = monthGbBySource.get(b.source) ?? -1;
+      return gbB - gbA;
+    });
+  }, [storageChartPlatforms, monthGbBySource]);
+
   const currentComparisonData = useMemo(
     () => ({
-      labels: storageChartPlatforms.map((platform) => formatPlatformDisplayName(platform.name)),
+      labels: monthSortedStorageChartPlatforms.map((platform) => formatPlatformDisplayName(platform.name)),
       datasets: [
         {
-          label: 'Contenido total actual',
-          data: storageChartPlatforms.map((platform) => platform.currentStorageGb),
-          backgroundColor: storageChartPlatforms.map((platform) => platform.color),
+          label: `Contenido total (${formatMonthLabel(selectedMonth)})`,
+          // GB del mes elegido en el selector de la cabecera (con el mismo
+          // fallback al storage en vivo que la tabla de debajo) — así el
+          // gráfico y la tabla siempre muestran el mismo dato. `null` (no 0)
+          // cuando no hay snapshot de ese mes, para no dar a entender que la
+          // plataforma está vacía — ver el formatter de datalabels y el
+          // tooltip más abajo, que lo muestran como "Sin datos".
+          data: monthSortedStorageChartPlatforms.map((platform) => monthGbBySource.get(platform.source) ?? null),
+          backgroundColor: monthSortedStorageChartPlatforms.map((platform) => platform.color),
           borderRadius: 10,
           maxBarThickness: 56,
         },
       ],
     }),
-    [storageChartPlatforms]
+    [monthSortedStorageChartPlatforms, monthGbBySource, selectedMonth]
   );
 
   const marginComparisonData = useMemo(
@@ -998,10 +1158,10 @@ export default function GlobalPanel({
         <div className="panel-header panel-header-compact panel-header-split">
           <div>
             <p className="eyebrow">Gráfico 1</p>
-            <h3 className="card-title">Empresas vs. contenido total actual</h3>
+            <h3 className="card-title">Empresas vs. contenido total ({formatMonthLabel(selectedMonth)})</h3>
             <p className="panel-description">
-              Comparativa actual del contenido total en GB por plataforma Moodle,
-              calculada desde el total real sincronizado de cada empresa.
+              Contenido total en GB por plataforma Moodle del mes elegido en "Mes" (abajo a la
+              derecha), calculado desde el histórico real sincronizado de cada empresa.
             </p>
             <div className="chart-filter-row">
               <span className="chart-filter-label">Mostrar:</span>
@@ -1021,16 +1181,16 @@ export default function GlobalPanel({
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <div className="grid gap-1.5">
-              <Label style={{ fontSize: '0.7rem' }}>Precios del año</Label>
-              <Select value={String(pricingYear)} onValueChange={(value) => setPricingYear(Number(value))}>
-                <SelectTrigger style={{ width: 'auto', minWidth: '7rem' }}>
+              <Label style={{ fontSize: '0.7rem' }}>Mes</Label>
+              <Select value={selectedMonth} onValueChange={setSelectedMonth}>
+                <SelectTrigger style={{ width: 'auto', minWidth: '9rem' }}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {PRICING_YEAR_OPTIONS.map((year) => (
-                    <SelectItem key={year} value={String(year)}>
-                      {year}
-                      {year === CURRENT_YEAR ? ' (actual)' : ''}
+                  {adminMonthOptions.map((month) => (
+                    <SelectItem key={month} value={month}>
+                      {formatMonthLabel(month)}
+                      {month === CURRENT_MONTH_KEY ? ' (actual)' : ''}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -1043,7 +1203,7 @@ export default function GlobalPanel({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => exportStorageChartToExcel(currentPlatforms, hostingPlans, extraGbRate)}
+              onClick={() => exportStorageChartToExcel(adminTableRows, selectedMonth)}
             >
               Exportar a Excel
             </Button>
@@ -1061,7 +1221,7 @@ export default function GlobalPanel({
               maintainAspectRatio: false,
               indexAxis: 'y',
               onClick: (event, activeElements, chart) =>
-                handleBarChartClick(event, activeElements, chart, storageChartPlatforms),
+                handleBarChartClick(event, activeElements, chart, monthSortedStorageChartPlatforms),
               onHover: handleBarChartHover,
               plugins: {
                 legend: { display: false },
@@ -1072,16 +1232,19 @@ export default function GlobalPanel({
                   padding: 12,
                   callbacks: {
                     label: (context) => {
-                      const platform = storageChartPlatforms[context.dataIndex];
-                      const spend = platform ? computeSpend(platform, hostingPlans, extraGbRate) : null;
-                      const lines = [formatGigabytes(context.raw)];
+                      const platform = monthSortedStorageChartPlatforms[context.dataIndex];
+                      const monthGb = platform ? monthGbBySource.get(platform.source) ?? null : null;
+                      const plan =
+                        platform && hostingPlans.find((hp) => hp.key === platform.hostingPlanKey);
+                      const spend =
+                        plan && monthGb !== null ? computeSpendForGb(monthGb, plan, extraGbRate) : null;
+                      const lines = [monthGb !== null ? formatGigabytes(monthGb) : 'Sin datos este mes'];
                       if (platform?.cif) lines.push(`CIF: ${platform.cif}`);
                       if (platform?.clientName) lines.push(`Cliente: ${platform.clientName}`);
                       if (spend) {
                         lines.push(`Plan contratado: ${spend.plan.name} (${spend.plan.diskGb} GB)`);
                         if (spend.overGb > 0) lines.push(`Supera el plan en ${formatGigabytes(spend.overGb)}`);
-                        lines.push(`Gasto sin IPC: ${formatCurrency(spend.withoutIpc, 'EUR')}`);
-                        lines.push(`Gasto con IPC: ${formatCurrency(spend.withIpc, 'EUR')}`);
+                        lines.push(`Gasto mensual: ${formatCurrencyPrecise(spend.withIpc, 'EUR')}`);
                       }
                       return lines;
                     },
@@ -1099,7 +1262,11 @@ export default function GlobalPanel({
                   anchor: 'end',
                   align: 'end',
                   font: { size: 11, family: CHART_FONT_FAMILY, weight: '600' },
-                  formatter: (value) => formatGigabytes(Number(value)),
+                  // null (sin snapshot ese mes) se muestra como "Sin datos",
+                  // no "0 GB" — no es que la plataforma esté vacía, es que
+                  // no hay dato de ese mes concreto (visto por QA el
+                  // 2026-12-02).
+                  formatter: (value) => (value === null || value === undefined ? 'Sin datos' : formatGigabytes(Number(value))),
                 },
               },
               scales: {
@@ -1151,27 +1318,47 @@ export default function GlobalPanel({
                 <TableHead>Plataforma</TableHead>
                 <TableHead>Plan</TableHead>
                 <TableHead>GB ocupados</TableHead>
-                <TableHead>Gasto sin IPC</TableHead>
-                <TableHead>Gasto con IPC</TableHead>
+                <TableHead>Saldo</TableHead>
+                <TableHead>Gasto mensual</TableHead>
+                <TableHead>Recargo por excedente</TableHead>
+                <TableHead>Acumulado año</TableHead>
+                <TableHead>Proyección fin de año</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {currentPlatforms.map((p) => {
-                const spend = computeSpend(p, hostingPlans, extraGbRate);
+              {adminTableRows.map(({ platform: p, monthGb, plan, spend, ytd, projection }) => {
+                const balance = spend ? spend.plan.diskGb - monthGb : null;
                 return (
                   <TableRow key={p.id}>
                     <TableCell>{p.cif || '—'}</TableCell>
                     <TableCell>{p.clientName || '—'}</TableCell>
                     <TableCell>{formatPlatformDisplayName(p.name)}</TableCell>
-                    <TableCell>{spend ? `${spend.plan.name} (${spend.plan.diskGb} GB)` : '—'}</TableCell>
+                    <TableCell>{plan ? `${plan.name} (${plan.diskGb} GB)` : '—'}</TableCell>
+                    <TableCell>{monthGb !== null ? formatGigabytes(monthGb) : '—'}</TableCell>
                     <TableCell>
-                      {formatGigabytes(p.currentStorageGb)}
-                      {spend?.overGb > 0 && (
-                        <span style={{ color: 'var(--color-danger)' }}> (+{formatGigabytes(spend.overGb)})</span>
+                      {balance !== null ? (
+                        <span style={{ color: balance < 0 ? 'var(--color-danger)' : 'var(--color-accent)' }}>
+                          {balance >= 0 ? '+' : ''}
+                          {formatGigabytes(balance)}
+                        </span>
+                      ) : (
+                        '—'
                       )}
                     </TableCell>
-                    <TableCell>{spend ? formatCurrency(spend.withoutIpc, 'EUR') : '—'}</TableCell>
-                    <TableCell>{spend ? formatCurrency(spend.withIpc, 'EUR') : '—'}</TableCell>
+                    <TableCell>{spend ? formatCurrencyPrecise(spend.withIpc, 'EUR') : '—'}</TableCell>
+                    <TableCell>
+                      {spend && spend.overGb > 0 ? formatCurrencyPrecise(spend.extraWithIpc, 'EUR') : '—'}
+                    </TableCell>
+                    <TableCell
+                      title={ytd ? `Calculado con ${ytd.monthsCounted} de ${ytd.monthsExpected} meses` : undefined}
+                    >
+                      {ytd && ytd.monthsCounted > 0 ? formatCurrencyPrecise(ytd.total, 'EUR') : '—'}
+                    </TableCell>
+                    <TableCell title="Estimación lineal sobre los últimos meses del año, no un dato real">
+                      {projection
+                        ? `${formatGigabytes(projection.projectedGb)} · ${formatCurrencyPrecise(projection.withIpc, 'EUR')}/mes`
+                        : '—'}
+                    </TableCell>
                   </TableRow>
                 );
               })}
