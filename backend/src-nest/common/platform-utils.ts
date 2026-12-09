@@ -1,6 +1,7 @@
 // Funciones de utilidad compartidas por PlatformsService y DashboardService:
 // normalización de URLs/nombres de plataforma y cálculo de métricas
 // financieras (ingreso/costo/margen) a partir del uso de almacenamiento.
+import type { Currency } from '@prisma/client';
 
 export const GLOBAL_COST_PER_GB = Number(process.env.GLOBAL_COST_PER_GB || 1);
 
@@ -50,21 +51,24 @@ export function roundMoney(value: number): number {
 // total y el cobro mensual configurado. Si no hay monthlyCharge configurado
 // (plataforma sin datos financieros), devuelve todos esos campos en null y
 // hasFinancialConfig:false, para que el frontend muestre "sin configurar"
-// en vez de un 0 engañoso.
-export function calculateFinancialMetrics(totalBytes: number | bigint, monthlyCharge: number | null) {
+// en vez de un 0 engañoso. `currency` es la moneda REAL de la plataforma
+// (Platform.currency) — antes se devolvía 'USD' fijo sin mirar este dato,
+// lo que hacía que el income quedara mal etiquetado para cualquier
+// plataforma que no cobrara en USD.
+export function calculateFinancialMetrics(totalBytes: number | bigint, monthlyCharge: number | null, currency: Currency = 'USD') {
   const totalGb = bytesToGigabytes(totalBytes);
   const costPerGb = GLOBAL_COST_PER_GB;
   const configured = Number.isFinite(monthlyCharge as number);
 
   if (!configured) {
-    return { totalBytes: Number(totalBytes), totalGb, monthlyCharge, costPerGb, currency: 'USD', income: null, cost: null, margin: null, hasFinancialConfig: false };
+    return { totalBytes: Number(totalBytes), totalGb, monthlyCharge, costPerGb, currency, income: null, cost: null, margin: null, hasFinancialConfig: false };
   }
 
   const income = roundMoney(monthlyCharge as number);
   const cost = roundMoney(totalGb * costPerGb);
   const margin = roundMoney(income - cost);
 
-  return { totalBytes: Number(totalBytes), totalGb, monthlyCharge, costPerGb, currency: 'USD', income, cost, margin, hasFinancialConfig: true };
+  return { totalBytes: Number(totalBytes), totalGb, monthlyCharge, costPerGb, currency, income, cost, margin, hasFinancialConfig: true };
 }
 
 // Clave "YYYY-MM" en UTC usada para agrupar los snapshots mensuales de

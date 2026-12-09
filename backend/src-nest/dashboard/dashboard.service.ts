@@ -95,13 +95,14 @@ export class DashboardService {
       .map((p) => {
         const totalBytes = totalsByPlatformId.get(p.id) || 0;
         const monthlyCharge = p.monthlyCharge === null ? null : Number(p.monthlyCharge);
-        const financial = calculateFinancialMetrics(totalBytes, monthlyCharge);
+        const financial = calculateFinancialMetrics(totalBytes, monthlyCharge, p.currency);
         return {
           id: p.id,
           source: p.url,
           name: p.name,
           cif: p.cif,
           clientName: p.clientName,
+          provider: p.provider,
           hostingPlanKey: p.hostingPlanKey,
           totalBytes: financial.totalBytes,
           totalGb: financial.totalGb,
@@ -166,7 +167,7 @@ export class DashboardService {
     });
 
     const totalsByMonth = new Map<string, { month: string; totalBytes: number; sources: Set<string> }>();
-    const platformsBySource = new Map<string, { source: string; name: string; points: any[] }>();
+    const platformsBySource = new Map<string, { source: string; name: string; provider: string | null; points: any[] }>();
 
     for (const snapshot of snapshots) {
       if (!snapshot.platform.isActive) continue;
@@ -180,7 +181,7 @@ export class DashboardService {
       if (source) totalEntry.sources.add(source);
       totalsByMonth.set(month, totalEntry);
 
-      const platformEntry = platformsBySource.get(source) || { source, name: snapshot.platform.name || snapshot.moodleName || source, points: [] };
+      const platformEntry = platformsBySource.get(source) || { source, name: snapshot.platform.name || snapshot.moodleName || source, provider: snapshot.platform.provider, points: [] };
       platformEntry.points.push({
         month,
         totalBytes,

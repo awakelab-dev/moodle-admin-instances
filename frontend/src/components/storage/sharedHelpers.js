@@ -1,0 +1,579 @@
+import {
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  BarElement,
+  Title,
+  Tooltip,
+  Legend,
+} from 'chart.js';
+import ChartDataLabels from 'chartjs-plugin-datalabels';
+import {
+  formatMonthLabel,
+  getQuarterKey,
+  getYearKey,
+  formatPeriodLabel,
+} from '@/lib/formatters';
+import { downloadXlsx } from '@/lib/excel';
+import { formatPlatformDisplayName } from '@/lib/utils';
+
+// Registro de Chart.js compartido por las 4 páginas de Storage (Cuotas de
+// Almacenamiento, Costos por plataforma, Histórico global de consumos,
+// Márgenes) — este módulo es un singleton de ES modules, así que aunque las 4
+// páginas lo importen, el registro solo corre una vez. chartjs-plugin-datalabels
+// se aplica a TODOS los charts de la app una vez registrado (el registro de
+// Chart.js es global, no por archivo) — por eso se desactiva por defecto y
+// solo se reactiva explícitamente en el gráfico que lo necesita.
+ChartJS.register(
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  BarElement,
+  Title,
+  Tooltip,
+  Legend,
+  ChartDataLabels
+);
+ChartJS.defaults.set('plugins.datalabels', { display: false });
+
+export const CHART_FONT_FAMILY = "'Poppins', sans-serif";
+
+export const PLATFORM_COLORS = [
+  '#19F7F1',
+  '#0FCED3',
+  '#0ABCC9',
+  '#0B93AA',
+  '#11EAEA',
+  '#17DCE8',
+  '#0DBFD1',
+  '#0AA0B5',
+  '#158FA8',
+  '#1C7FA0',
+  '#2670A0',
+  '#3B6996',
+  '#2E8CA6',
+  '#12B8C4',
+  '#0E9CB0',
+  '#21AEBE',
+  '#1A7A94',
+  '#2E6E9A',
+  '#3D82AE',
+  '#14C2CE',
+  '#0C88A0',
+  '#248AA8',
+  '#1BA8B8',
+  '#2F76AE',
+];
+
+export const LINE_CATEGORICAL_COLORS = [
+  '#19F7F1',
+  '#FF6B6B',
+  '#FFD93D',
+  '#6BCB77',
+  '#9B72F2',
+  '#FF8FD8',
+  '#4D96FF',
+  '#FF9F45',
+  '#2FE3C0',
+  '#D6D9E8',
+];
+
+export function getLineColor(index) {
+  return LINE_CATEGORICAL_COLORS[index % LINE_CATEGORICAL_COLORS.length];
+}
+
+export function getPlatformColor(index) {
+  return PLATFORM_COLORS[index % PLATFORM_COLORS.length];
+}
+
+export function getMarginColor(value) {
+  return value < 0 ? '#34547A' : '#19F7F1';
+}
+
+export const STORAGE_FILTER_OPTIONS = [
+  { value: '5', label: 'Top 5' },
+  { value: '10', label: 'Top 10' },
+  { value: 'all', label: 'Todas' },
+];
+
+export const MARGIN_FILTER_OPTIONS = [
+  { value: 'all', label: 'Todas' },
+  { value: 'positive', label: 'Ganancia' },
+  { value: 'negative', label: 'Pérdida' },
+];
+
+export const GLOBAL_HISTORY_GROUP_BY_OPTIONS = [
+  { value: 'month', label: 'Mes' },
+  { value: 'quarter', label: 'Trimestre' },
+  { value: 'year', label: 'Año' },
+];
+
+export function formatRelativeSync(completedAt) {
+  if (!completedAt) return 'Actualizado: nunca sincronizado';
+
+  const diffMs = Date.now() - new Date(completedAt).getTime();
+  if (!Number.isFinite(diffMs) || diffMs < 0) return 'Actualizado: justo ahora';
+
+  const minutes = Math.floor(diffMs / 60000);
+  if (minutes < 1) return 'Actualizado: hace instantes';
+  if (minutes < 60) return `Actualizado: hace ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}`;
+
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Actualizado: hace ${hours} ${hours === 1 ? 'hora' : 'horas'}`;
+
+  const days = Math.floor(hours / 24);
+  return `Actualizado: hace ${days} ${days === 1 ? 'día' : 'días'}`;
+}
+
+// Igual que en InsightsTab.jsx: Chart.js no lee variables CSS, así que hace
+// falta este set aparte para que los gráficos sigan siendo legibles con el
+// tema claro. Los colores POR PLATAFORMA (PLATFORM_COLORS, LINE_CATEGORICAL_COLORS)
+// no se tocan — son una paleta categórica pensada para distinguir series entre
+// sí, no dependen del tema.
+export function getChartThemeColors(lightTheme) {
+  return {
+    chartTextColor: lightTheme ? '#011932' : '#C9D6EA',
+    chartTooltipBg: lightTheme ? '#FFFFFF' : '#01264C',
+    chartTooltipText: lightTheme ? '#011932' : '#FFFFFF',
+    chartGridColor: lightTheme ? 'rgba(1, 25, 50, 0.08)' : 'rgba(240, 243, 252, 0.10)',
+    chartLegendText: lightTheme ? '#011932' : '#FFFFFF',
+    chartLegendDimmed: lightTheme ? 'rgba(1, 25, 50, 0.35)' : 'rgba(201, 214, 234, 0.55)',
+  };
+}
+
+// Agrupa los puntos globales de almacenamiento (suma de todas las plataformas) en
+// trimestres o años. Igual que en PlatformHistoryTab, pero sin datos financieros: cada
+// grupo se queda con totalGb/platformCount del último punto del período.
+export function buildGroupedGlobalStoragePoints(points, groupBy) {
+  const sortedPoints = [...points].sort((a, b) =>
+    String(a.month || '').localeCompare(String(b.month || ''))
+  );
+
+  if (groupBy === 'month') {
+    return sortedPoints.map((point) => ({
+      ...point,
+      key: point.month,
+      label: formatMonthLabel(point.month),
+      totalGb: Number(point.totalGb || 0),
+      platformCount: Number(point.platformCount || 0),
+    }));
+  }
+
+  const groups = new Map();
+
+  sortedPoints.forEach((point) => {
+    const key = groupBy === 'quarter' ? getQuarterKey(point.month) : getYearKey(point.month);
+    const existing = groups.get(key);
+
+    if (!existing) {
+      groups.set(key, {
+        ...point,
+        key,
+        label: formatPeriodLabel(key, groupBy),
+        totalGb: Number(point.totalGb || 0),
+        platformCount: Number(point.platformCount || 0),
+      });
+      return;
+    }
+
+    existing.month = point.month;
+    existing.totalGb = Number(point.totalGb || 0);
+    existing.totalBytes = Number(point.totalBytes || 0);
+    existing.platformCount = Number(point.platformCount || 0);
+  });
+
+  return Array.from(groups.values());
+}
+
+// Igual que buildGroupedGlobalStoragePoints pero para el histórico de una sola
+// plataforma dentro del gráfico comparativo (una serie por plataforma).
+export function buildGroupedPlatformStoragePoints(points, groupBy) {
+  const sortedPoints = [...points].sort((a, b) =>
+    String(a.month || '').localeCompare(String(b.month || ''))
+  );
+
+  if (groupBy === 'month') {
+    return sortedPoints.map((point) => ({
+      ...point,
+      key: point.month,
+      label: formatMonthLabel(point.month),
+      totalGb: Number(point.totalGb || 0),
+    }));
+  }
+
+  const groups = new Map();
+
+  sortedPoints.forEach((point) => {
+    const key = groupBy === 'quarter' ? getQuarterKey(point.month) : getYearKey(point.month);
+    const existing = groups.get(key);
+
+    if (!existing) {
+      groups.set(key, {
+        ...point,
+        key,
+        label: formatPeriodLabel(key, groupBy),
+        totalGb: Number(point.totalGb || 0),
+      });
+      return;
+    }
+
+    existing.month = point.month;
+    existing.totalGb = Number(point.totalGb || 0);
+    existing.totalBytes = Number(point.totalBytes || 0);
+  });
+
+  return Array.from(groups.values());
+}
+
+// Versión financiera del agrupador anterior: además de totalGb, acumula
+// income/cost/margin por plataforma, solo contando los meses con configuración
+// financiera completa (financialMonthsCount), y marca hasPartialFinancialConfig
+// cuando el grupo mezcla meses con y sin esa configuración (para avisar en la UI).
+export function buildGroupedPlatformFinancialPoints(points, groupBy) {
+  const sortedPoints = [...points].sort((a, b) =>
+    String(a.month || '').localeCompare(String(b.month || ''))
+  );
+
+  if (groupBy === 'month') {
+    return sortedPoints.map((point) => ({
+      ...point,
+      key: point.month,
+      label: formatMonthLabel(point.month),
+      totalGb: Number(point.totalGb || 0),
+      income: point.hasFinancialConfig ? Number(point.income || 0) : null,
+      cost: point.hasFinancialConfig ? Number(point.cost || 0) : null,
+      margin: point.hasFinancialConfig ? Number(point.margin || 0) : null,
+      monthsCount: 1,
+      financialMonthsCount: point.hasFinancialConfig ? 1 : 0,
+      hasPartialFinancialConfig: false,
+    }));
+  }
+
+  const groups = new Map();
+
+  sortedPoints.forEach((point) => {
+    const key = groupBy === 'quarter' ? getQuarterKey(point.month) : getYearKey(point.month);
+    const pointHasFinancialConfig = Boolean(point.hasFinancialConfig);
+    const existing = groups.get(key);
+
+    if (!existing) {
+      groups.set(key, {
+        ...point,
+        key,
+        label: formatPeriodLabel(key, groupBy),
+        totalGb: Number(point.totalGb || 0),
+        income: pointHasFinancialConfig ? Number(point.income || 0) : 0,
+        cost: pointHasFinancialConfig ? Number(point.cost || 0) : 0,
+        margin: pointHasFinancialConfig ? Number(point.margin || 0) : 0,
+        monthsCount: 1,
+        financialMonthsCount: pointHasFinancialConfig ? 1 : 0,
+        hasFinancialConfig: pointHasFinancialConfig,
+        hasPartialFinancialConfig: false,
+      });
+      return;
+    }
+
+    existing.totalGb = Number(point.totalGb || 0);
+    existing.month = point.month;
+    existing.currency = point.currency || existing.currency;
+    existing.monthlyCharge = point.monthlyCharge ?? existing.monthlyCharge;
+    existing.monthsCount += 1;
+
+    if (pointHasFinancialConfig) {
+      existing.financialMonthsCount += 1;
+      existing.income += Number(point.income || 0);
+      existing.cost += Number(point.cost || 0);
+      existing.margin += Number(point.margin || 0);
+    }
+  });
+
+  return Array.from(groups.values()).map((group) => ({
+    ...group,
+    income: group.financialMonthsCount > 0 ? group.income : null,
+    cost: group.financialMonthsCount > 0 ? group.cost : null,
+    margin: group.financialMonthsCount > 0 ? group.margin : null,
+    hasFinancialConfig:
+      group.monthsCount > 0 && group.financialMonthsCount === group.monthsCount,
+    hasPartialFinancialConfig:
+      group.financialMonthsCount > 0 && group.financialMonthsCount < group.monthsCount,
+  }));
+}
+
+export function getGlobalHistoryDescription(groupBy) {
+  if (groupBy === 'quarter') {
+    return 'Comparativa del almacenamiento por empresa al cierre de cada trimestre. Cada línea representa una plataforma distinta.';
+  }
+
+  if (groupBy === 'year') {
+    return 'Comparativa del almacenamiento por empresa al cierre de cada año. Cada línea representa una plataforma distinta.';
+  }
+
+  return 'Comparativa mensual del almacenamiento por empresa. Cada línea representa una plataforma distinta.';
+}
+
+// Ya no dice "anclado al histórico global": Márgenes tiene ahora su propio
+// selector de rango/agrupación independiente del de Histórico global de
+// consumos (antes de dividir Administración en 4 páginas, compartían estado).
+// Tampoco dice ya "costo global de USD 1 por GB": el ingreso sigue siendo el
+// monto mensual cobrado configurado a mano, pero el costo ahora sale del plan
+// de hosting contratado + IPC del año de cada mes (mismo cálculo que Cuotas
+// de Almacenamiento/Costos por plataforma), no de una tarifa fija por GB.
+export function getGlobalMarginDescription(groupBy) {
+  if (groupBy === 'quarter') {
+    return 'Comparativa del margen acumulado por empresa para los trimestres seleccionados: ingreso configurado menos el gasto de hosting (plan contratado + IPC) de cada mes.';
+  }
+
+  if (groupBy === 'year') {
+    return 'Comparativa del margen acumulado por empresa para los años seleccionados: ingreso configurado menos el gasto de hosting (plan contratado + IPC) de cada mes.';
+  }
+
+  return 'Comparativa del margen por empresa para los meses seleccionados: ingreso configurado menos el gasto de hosting (plan contratado + IPC) de cada mes.';
+}
+
+// Convierte los puntos CRUDOS de histórico de una plataforma (month, totalGb,
+// income — el income sigue viniendo del backend, basado en el monto mensual
+// cobrado configurado a mano) en puntos con costo/margen recalculados con el
+// plan de hosting contratado + IPC del año de cada mes, en vez del viejo
+// costo fijo de USD 1/GB. `plansByYear`/`extraRatesByYear` son mapas
+// {"2026": [...]}/{"2026": {...}} ya resueltos (ver useMarginPricingByYear).
+// El precio del plan de hosting SIEMPRE está en EUR (misma tabla del
+// cliente); el ingreso configurado puede estar en cualquier moneda — si no
+// es EUR, no se puede restar sin convertir, así que se trata igual que si no
+// hubiera ingreso configurado (pendiente), en vez de mezclar monedas.
+export function computeGbBasedMarginPoints(rawPoints, hostingPlanKey, plansByYear, extraRatesByYear) {
+  return (rawPoints || []).map((point) => {
+    const year = String(point.month || '').slice(0, 4);
+    const plansForYear = plansByYear[year] || [];
+    const plan = hostingPlanKey ? plansForYear.find((hp) => hp.key === hostingPlanKey) || null : null;
+    const extraGbRate = extraRatesByYear[year] || null;
+    const spend = plan ? computeSpendForGb(Number(point.totalGb || 0), plan, extraGbRate) : null;
+    const incomeCurrency = point.currency || null;
+    const rawIncome = point.income === null || point.income === undefined ? null : Number(point.income);
+    const income = incomeCurrency === 'EUR' ? rawIncome : null;
+    const cost = spend ? spend.withIpc : null;
+    const hasFinancialConfig = income !== null && cost !== null;
+    return {
+      ...point,
+      income,
+      cost,
+      currency: 'EUR',
+      margin: hasFinancialConfig ? Math.round((income - cost) * 100) / 100 : null,
+      hasFinancialConfig,
+      hasPartialFinancialConfig: false,
+    };
+  });
+}
+
+export function getClosestTickIndex(scale, pixel) {
+  if (!scale?.ticks?.length) return -1;
+
+  const tickPixels = scale.ticks.map((_, index) => scale.getPixelForTick(index));
+  let closestIndex = -1;
+  let closestDistance = Number.POSITIVE_INFINITY;
+
+  tickPixels.forEach((tickPixel, index) => {
+    const distance = Math.abs(tickPixel - pixel);
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestIndex = index;
+    }
+  });
+
+  return closestIndex;
+}
+
+export function getCanvasEventPosition(event, chart) {
+  if (typeof event?.x === 'number' && typeof event?.y === 'number') {
+    return { x: event.x, y: event.y };
+  }
+
+  const nativeEvent = event?.native || event;
+  if (typeof nativeEvent?.offsetX === 'number' && typeof nativeEvent?.offsetY === 'number') {
+    return { x: nativeEvent.offsetX, y: nativeEvent.offsetY };
+  }
+
+  const rect = chart?.canvas?.getBoundingClientRect?.();
+  if (
+    rect &&
+    typeof nativeEvent?.clientX === 'number' &&
+    typeof nativeEvent?.clientY === 'number'
+  ) {
+    return {
+      x: nativeEvent.clientX - rect.left,
+      y: nativeEvent.clientY - rect.top,
+    };
+  }
+
+  return null;
+}
+
+export function isHorizontalChartLabelArea(position, chart) {
+  const yScale = chart?.scales?.y;
+  const chartArea = chart?.chartArea;
+  if (!position || !yScale || !chartArea) return false;
+
+  const withinVerticalBounds =
+    position.y >= yScale.top - 18 && position.y <= yScale.bottom + 18;
+  const withinHorizontalBounds =
+    position.x >= 0 && position.x <= chartArea.left;
+
+  return withinHorizontalBounds && withinVerticalBounds;
+}
+
+export function handleBarChartClick(event, activeElements, chart, platforms, selectPlatform) {
+  if (activeElements.length) {
+    selectPlatform(platforms[activeElements[0].index]);
+    return;
+  }
+
+  const position = getCanvasEventPosition(event, chart);
+  const yScale = chart?.scales?.y;
+  if (!position || !yScale || !isHorizontalChartLabelArea(position, chart)) return;
+
+  const labelIndex = getClosestTickIndex(yScale, position.y);
+  if (labelIndex >= 0 && platforms[labelIndex]) {
+    selectPlatform(platforms[labelIndex]);
+  }
+}
+
+export function handleBarChartHover(event, activeElements, chart) {
+  const position = getCanvasEventPosition(event, chart);
+  const isInteractiveLabel = isHorizontalChartLabelArea(position, chart);
+
+  if (chart?.canvas) {
+    chart.canvas.style.cursor =
+      activeElements.length || isInteractiveLabel ? 'pointer' : 'default';
+  }
+}
+
+// El plan que se muestra es el CONTRATADO (platform.hostingPlanKey, el que
+// se asigna a mano en Configuración → Plataformas) — lo que cambia solo
+// según el uso real es lo que GASTA: precio base del plan + GB que superan
+// el límite del plan × precio de "pago por uso extra" de ese año. Así, p.
+// ej. Ibecon (plan PROFESSIONAL, 50GB) usando solo 30GB gasta el precio
+// base del plan (no se le cambia de plan), pero si llegase a usar 60GB
+// pagaría el base + 10GB extra al precio de la tabla de uso extra.
+// plan.priceWithIpc y extraGbRate.priceWithIpc son precios ANUALES (misma
+// tabla que mandó el cliente, "TABLA PLANES Y PRECIOS HOSTING: EVOLUCIÓN DE
+// PRECIOS" — Basic 2026 = 643,82 €/año, no al mes). Para un GASTO MENSUAL
+// hay que dividir ambos entre 12 antes de combinarlos con el excedente de
+// ese mes; de lo contrario "Gasto mensual" salía igual al precio anual
+// completo (bug encontrado por QA el 2026-12-02).
+export const MONTHS_PER_YEAR = 12;
+
+// Gasto MENSUAL de un GB concreto bajo un plan (no necesariamente el actual
+// de la plataforma): precio base del plan prorrateado al mes + GB que
+// superan su límite al precio de "pago por uso extra" de ese mismo año,
+// también prorrateado al mes. Reutilizada para el mes seleccionado, el
+// acumulado del año y la proyección de fin de año.
+export function computeSpendForGb(gb, plan, extraGbRate) {
+  if (!plan) return null;
+  const overGb = Math.max(0, (gb || 0) - plan.diskGb);
+  const monthlyBase = plan.priceWithIpc / MONTHS_PER_YEAR;
+  const monthlyExtraRate = extraGbRate ? extraGbRate.priceWithIpc / MONTHS_PER_YEAR : 0;
+  const extraWithIpc = overGb * monthlyExtraRate;
+  return {
+    plan,
+    overGb,
+    extraWithIpc: Math.round(extraWithIpc * 100) / 100,
+    withIpc: Math.round((monthlyBase + extraWithIpc) * 100) / 100,
+  };
+}
+
+export function computeSpend(platform, hostingPlans, extraGbRate) {
+  const plan = hostingPlans.find((hp) => hp.key === platform.hostingPlanKey);
+  if (!plan) return null;
+  return computeSpendForGb(platform.currentStorageGb, plan, extraGbRate);
+}
+
+// Suma el "Gasto mensual" real (plan + excedente) de enero del año dado hasta
+// el mes indicado (inclusive), usando solo los meses que tengan snapshot —
+// los meses sin dato se omiten de la suma, no se interpolan.
+export function computeYearToDateSpend(points, plan, extraGbRate, year, uptoMonth) {
+  if (!plan) return null;
+  let total = 0;
+  let monthsCounted = 0;
+  for (let m = 1; m <= uptoMonth; m++) {
+    const key = `${year}-${String(m).padStart(2, '0')}`;
+    const point = (points || []).find((p) => p.month === key);
+    if (!point) continue;
+    const spend = computeSpendForGb(Number(point.totalGb || 0), plan, extraGbRate);
+    total += spend.withIpc;
+    monthsCounted++;
+  }
+  return {
+    total: Math.round(total * 100) / 100,
+    monthsCounted,
+    monthsExpected: uptoMonth,
+  };
+}
+
+// Regresión lineal simple (GB por mes) sobre los meses disponibles del año en
+// curso, extrapolada a diciembre — sirve para avisar si convendría subir de
+// plan antes de que acabe el año, no es un dato real.
+export function linearRegressionSlope(xs, ys) {
+  const n = xs.length;
+  const meanX = xs.reduce((a, b) => a + b, 0) / n;
+  const meanY = ys.reduce((a, b) => a + b, 0) / n;
+  let num = 0;
+  let den = 0;
+  for (let i = 0; i < n; i++) {
+    num += (xs[i] - meanX) * (ys[i] - meanY);
+    den += (xs[i] - meanX) ** 2;
+  }
+  const slope = den === 0 ? 0 : num / den;
+  return { slope, intercept: meanY - slope * meanX };
+}
+
+export function computeYearEndProjection(points, plan, extraGbRate, year) {
+  const yearPoints = (points || [])
+    .filter((p) => p.month?.startsWith(`${year}-`))
+    .map((p) => ({ monthIndex: Number(p.month.slice(5, 7)), gb: Number(p.totalGb || 0) }))
+    .sort((a, b) => a.monthIndex - b.monthIndex);
+  if (yearPoints.length < 2 || !plan) return null;
+  const { slope, intercept } = linearRegressionSlope(
+    yearPoints.map((p) => p.monthIndex),
+    yearPoints.map((p) => p.gb)
+  );
+  const projectedGb = Math.max(0, slope * 12 + intercept);
+  const spend = computeSpendForGb(projectedGb, plan, extraGbRate);
+  return { projectedGb: Math.round(projectedGb * 100) / 100, ...spend };
+}
+
+// Exporta a Excel las mismas filas que se ven en "Costos por plataforma"
+// (CIF/cliente/plan/GB/saldo/gasto/recargo/acumulado/proyección por plataforma).
+export async function exportStorageChartToExcel(adminTableRows, selectedMonth) {
+  await downloadXlsx({
+    filename: `costos-plataforma-${selectedMonth || new Date().toISOString().slice(0, 7)}.xlsx`,
+    sheetName: 'Costos por plataforma',
+    columns: [
+      { header: 'CIF', key: 'cif', width: 16 },
+      { header: 'Cliente', key: 'clientName', width: 36 },
+      { header: 'Plataforma', key: 'name', width: 28 },
+      { header: 'Plan contratado', key: 'plan', width: 18 },
+      { header: 'GB ocupados', key: 'usedGb', width: 14 },
+      { header: 'Saldo', key: 'balance', width: 14 },
+      { header: 'Gasto mensual', key: 'withIpc', width: 16 },
+      { header: 'Recargo por excedente', key: 'extraWithIpc', width: 18 },
+      { header: 'Acumulado año', key: 'ytdTotal', width: 16 },
+      { header: 'Proyección fin de año (GB)', key: 'projectedGb', width: 20 },
+      { header: 'Proyección fin de año (gasto)', key: 'projectedSpend', width: 20 },
+    ],
+    rows: adminTableRows.map((row) => ({
+      cif: row.platform.cif || '',
+      clientName: row.platform.clientName || '',
+      name: formatPlatformDisplayName(row.platform.name),
+      plan: row.plan?.name || '',
+      usedGb: row.monthGb !== null ? Math.round(row.monthGb * 100) / 100 : '',
+      balance: row.spend ? Math.round((row.spend.plan.diskGb - row.monthGb) * 100) / 100 : '',
+      withIpc: row.spend?.withIpc ?? '',
+      extraWithIpc: row.spend?.extraWithIpc ?? '',
+      ytdTotal: row.ytd?.total ?? '',
+      projectedGb: row.projection?.projectedGb ?? '',
+      projectedSpend: row.projection?.withIpc ?? '',
+    })),
+  });
+}

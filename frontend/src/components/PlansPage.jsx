@@ -28,7 +28,8 @@ import ConfirmDialog from './ConfirmDialog';
 
 // Mismo rango que mandó el cliente en la tabla de referencia — se usa solo
 // para la vista calculada de evolución de precios, no limita qué año se
-// puede consultar desde Administración (ese selector usa el mes elegido).
+// puede consultar desde Cuotas de Almacenamiento/Costos por plataforma (ese
+// selector usa el mes elegido).
 const SUMMARY_YEARS = [2025, 2026, 2027, 2028];
 
 const EMPTY_PLAN_FORM = { key: '', name: '', diskGb: '', basePriceEur: '', baseYear: new Date().getFullYear() };
@@ -182,12 +183,12 @@ export default function PlansPage() {
     <div className="section-stack">
       <div className="config-header">
         <div>
-          <p className="eyebrow">Configuración</p>
+          <p className="eyebrow">Storage</p>
           <h2 className="card-title section-title">Planes</h2>
           <p className="panel-description">
             Catálogo de planes de hosting, tasas de IPC interanual y precio de "pago por uso
-            extra" — son estos datos los que calculan el gasto de cada plataforma en
-            Administración, no hace falta tocar código para actualizarlos.
+            extra" — son estos datos los que calculan el gasto de cada plataforma en Cuotas de
+            Almacenamiento y Costos por plataforma, no hace falta tocar código para actualizarlos.
           </p>
         </div>
         <Button onClick={openAddPlan}>+ Agregar plan</Button>

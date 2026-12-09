@@ -57,7 +57,7 @@ function formatDateTime(value) {
 // (ver CoursesStudentsPage.jsx).
 export default function CourseSizeTab({ moodleSource, platformName, lightTheme = false }) {
   // Chart.js no lee variables CSS — mismo motivo que en InsightsTab.jsx/
-  // GlobalPanel.jsx. STORAGE_COLORS (las barras por tipo) no se toca, son
+  // storage/sharedHelpers.js. STORAGE_COLORS (las barras por tipo) no se toca, son
   // categóricas y no dependen del tema.
   const chartTextColor = lightTheme ? '#011932' : STORAGE_COLORS.total;
   const chartTooltipBg = lightTheme ? '#FFFFFF' : '#01264C';

@@ -9,6 +9,7 @@ datasource db {
 
 enum Currency {
   USD
+  EUR
 }
 
 enum AuthRole {

@@ -3,7 +3,7 @@
 // vistas (sin react-router, solo estado local `view`) y el sidebar con sus
 // tres categorías colapsables.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ChevronDown, LayoutDashboard, HardDrive, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog } from 'lucide-react';
 import {
   clearAuthSession,
   getCurrentUser,
@@ -20,7 +20,10 @@ import { version as appVersion } from '../package.json';
 // Cada pantalla pesada (gráficos, tablas) se carga solo cuando se navega a
 // ella, en vez de ir toda en el bundle inicial.
 const Dashboard = lazy(() => import('./components/Dashboard'));
-const GlobalPanel = lazy(() => import('./components/GlobalPanel'));
+const CuotasAlmacenamientoPage = lazy(() => import('./components/CuotasAlmacenamientoPage'));
+const CostosPorPlataformaPage = lazy(() => import('./components/CostosPorPlataformaPage'));
+const HistoricoConsumosPage = lazy(() => import('./components/HistoricoConsumosPage'));
+const MargenesPage = lazy(() => import('./components/MargenesPage'));
 const InsightsPage = lazy(() => import('./components/InsightsPage'));
 const CoursesStudentsPage = lazy(() => import('./components/CoursesStudentsPage'));
 const NotificationsPage = lazy(() => import('./components/NotificationsPage'));
@@ -33,7 +36,7 @@ const AccountPage = lazy(() => import('./components/AccountPage'));
 const ROLE_LABELS = {
   admin: 'Acceso total',
   limited: 'Sin sincronización',
-  config_viewer: 'Solo Administración',
+  config_viewer: 'Solo Storage',
 };
 
 export default function App() {
@@ -66,6 +69,12 @@ export default function App() {
       return false;
     }
   });
+  // Checkbox de la cabecera "Solo plataformas administradas por Awakelab"
+  // (marcado por defecto) — filtra las 4 vistas de Storage para mostrar solo
+  // las plataformas con provider === 'Awakelab' (mismo campo que ya usa el
+  // filtro de proveedor en ConfigPage), ocultando las de clientes con sus
+  // propios administradores.
+  const [awakelabOnly, setAwakelabOnly] = useState(true);
 
   const searchSubmitRef = useRef(null);
   const currentUser = session?.user || null;
@@ -163,23 +172,32 @@ export default function App() {
   }
 
   const isAdmin = currentUserRole === 'admin';
-  // config_viewer (p. ej. Alonso) es un rol de solo lectura pensado para una
-  // única sección — ve "Administración" (global/detail) y nada más: ni
-  // Moodle Insights, ni Tools, ni Configuración/Usuarios.
+  // config_viewer (p. ej. Antonio Alonso) es un rol de solo lectura pensado
+  // para una única sección — ve el grupo "Storage" (las 4 vistas de
+  // Cuotas/Costos/Histórico/Márgenes + detail/account) y nada más: ni Moodle
+  // Insights, ni Tools, ni Configuración/Usuarios/Planes (Planes se movió al
+  // grupo Storage, pero sus endpoints siguen siendo admin-only, así que no
+  // se le da acceso a esa vista — daría una pantalla rota).
   const isConfigViewer = currentUserRole === 'config_viewer';
+  const STORAGE_SECTION_VIEWS = [
+    'cuotas-almacenamiento',
+    'costos-plataforma',
+    'historico-consumos',
+    'margenes',
+  ];
   // Storage/Configuración/Usuarios son exclusivos de superadmin — si un
   // usuario "limited" tuviera alguna de estas vistas en su estado (p. ej.
   // quedó guardada de una sesión anterior con otro rol), se le manda al
   // Dashboard en vez de dejarle ver una pantalla a la que no debería llegar.
-  const ADMIN_ONLY_VIEWS = new Set(['global', 'detail', 'config', 'users', 'plans', 'notifications']);
-  const CONFIG_VIEWER_VIEWS = new Set(['global', 'detail', 'account']);
-  let resolvedView = view === 'detail' && !selectedPlatform ? 'global' : view;
+  const ADMIN_ONLY_VIEWS = new Set([...STORAGE_SECTION_VIEWS, 'detail', 'config', 'users', 'plans', 'notifications']);
+  const CONFIG_VIEWER_VIEWS = new Set([...STORAGE_SECTION_VIEWS, 'detail', 'account']);
+  let resolvedView = view === 'detail' && !selectedPlatform ? 'cuotas-almacenamiento' : view;
   if (isConfigViewer) {
-    if (!CONFIG_VIEWER_VIEWS.has(resolvedView)) resolvedView = 'global';
+    if (!CONFIG_VIEWER_VIEWS.has(resolvedView)) resolvedView = 'cuotas-almacenamiento';
   } else if (!isAdmin && ADMIN_ONLY_VIEWS.has(resolvedView)) {
     resolvedView = 'insights';
   }
-  const isGlobalView = resolvedView === 'global';
+  const isStorageSectionView = STORAGE_SECTION_VIEWS.includes(resolvedView);
 
   function toggleTheme() {
     setLightTheme((prev) => {
@@ -200,8 +218,8 @@ export default function App() {
 
 
   function handleSearchClick() {
-    if (resolvedView !== 'global') {
-      setView('global');
+    if (!isStorageSectionView) {
+      setView('cuotas-almacenamiento');
     }
     searchSubmitRef.current?.();
   }
@@ -214,11 +232,11 @@ export default function App() {
         selectedPlatform={selectedPlatform}
         lightTheme={lightTheme}
         userRole={currentUserRole}
-        onBackToStorage={() => setView('global')}
+        onBackToStorage={() => setView('cuotas-almacenamiento')}
       />
     ),
-    global: (
-      <GlobalPanel
+    'cuotas-almacenamiento': (
+      <CuotasAlmacenamientoPage
         onSelectPlatform={openPlatformDetail}
         onNavigateToConfig={() => setView('config')}
         searchTerm={searchTerm}
@@ -226,6 +244,43 @@ export default function App() {
         searchSubmitRef={searchSubmitRef}
         lightTheme={lightTheme}
         userRole={currentUserRole}
+        awakelabOnly={awakelabOnly}
+      />
+    ),
+    'costos-plataforma': (
+      <CostosPorPlataformaPage
+        onSelectPlatform={openPlatformDetail}
+        onNavigateToConfig={() => setView('config')}
+        searchTerm={searchTerm}
+        onSearchTermChange={setSearchTerm}
+        searchSubmitRef={searchSubmitRef}
+        lightTheme={lightTheme}
+        userRole={currentUserRole}
+        awakelabOnly={awakelabOnly}
+      />
+    ),
+    'historico-consumos': (
+      <HistoricoConsumosPage
+        onSelectPlatform={openPlatformDetail}
+        onNavigateToConfig={() => setView('config')}
+        searchTerm={searchTerm}
+        onSearchTermChange={setSearchTerm}
+        searchSubmitRef={searchSubmitRef}
+        lightTheme={lightTheme}
+        userRole={currentUserRole}
+        awakelabOnly={awakelabOnly}
+      />
+    ),
+    margenes: (
+      <MargenesPage
+        onSelectPlatform={openPlatformDetail}
+        onNavigateToConfig={() => setView('config')}
+        searchTerm={searchTerm}
+        onSearchTermChange={setSearchTerm}
+        searchSubmitRef={searchSubmitRef}
+        lightTheme={lightTheme}
+        userRole={currentUserRole}
+        awakelabOnly={awakelabOnly}
       />
     ),
     'courses-students': <CoursesStudentsPage />,
@@ -293,12 +348,46 @@ export default function App() {
                 <div className="sidebar-nav-group">
                   <button
                     type="button"
-                    className={`sidebar-nav-item ${isGlobalView ? 'active' : ''}`}
-                    onClick={() => setView('global')}
+                    className={`sidebar-nav-item ${resolvedView === 'cuotas-almacenamiento' ? 'active' : ''}`}
+                    onClick={() => setView('cuotas-almacenamiento')}
                   >
                     <HardDrive size={16} />
-                    Administración
+                    Cuotas de Almacenamiento
                   </button>
+                  <button
+                    type="button"
+                    className={`sidebar-nav-item ${resolvedView === 'costos-plataforma' ? 'active' : ''}`}
+                    onClick={() => setView('costos-plataforma')}
+                  >
+                    <Receipt size={16} />
+                    Costos por plataforma
+                  </button>
+                  <button
+                    type="button"
+                    className={`sidebar-nav-item ${resolvedView === 'historico-consumos' ? 'active' : ''}`}
+                    onClick={() => setView('historico-consumos')}
+                  >
+                    <TrendingUp size={16} />
+                    Histórico global de consumos
+                  </button>
+                  <button
+                    type="button"
+                    className={`sidebar-nav-item ${resolvedView === 'margenes' ? 'active' : ''}`}
+                    onClick={() => setView('margenes')}
+                  >
+                    <Scale size={16} />
+                    Márgenes de ganancia y pérdida
+                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className={`sidebar-nav-item ${resolvedView === 'plans' ? 'active' : ''}`}
+                      onClick={() => setView('plans')}
+                    >
+                      <Layers size={16} />
+                      Planes
+                    </button>
+                  )}
                 </div>
               )}
             </>
@@ -421,14 +510,6 @@ export default function App() {
                     <Users size={16} />
                     Usuarios
                   </button>
-                  <button
-                    type="button"
-                    className={`sidebar-nav-item ${resolvedView === 'plans' ? 'active' : ''}`}
-                    onClick={() => setView('plans')}
-                  >
-                    <Layers size={16} />
-                    Planes
-                  </button>
                 </div>
               )}
             </>
@@ -467,8 +548,16 @@ export default function App() {
 
       <div className="app-content">
         <div className="content-topbar">
-          {isGlobalView && (
+          {isStorageSectionView && (
             <>
+              <label className="awakelab-filter-toggle">
+                <input
+                  type="checkbox"
+                  checked={awakelabOnly}
+                  onChange={(e) => setAwakelabOnly(e.target.checked)}
+                />
+                Solo plataformas administradas por Awakelab
+              </label>
               <div className="nav-search-wrapper">
                 <svg
                   className="nav-search-icon"

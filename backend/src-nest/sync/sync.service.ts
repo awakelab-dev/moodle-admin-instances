@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Currency } from '@prisma/client';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { SyncProgressService } from './sync-progress.service';
@@ -89,7 +90,7 @@ export class SyncService {
    * calificaciones, y guarda todo en Postgres. Devuelve un resumen
    * ({ courses, users, totalBytes }) al terminar.
    */
-  async syncPlatform(platform: { id: string; url: string; token: string; name: string; monthlyCharge: any }) {
+  async syncPlatform(platform: { id: string; url: string; token: string; name: string; monthlyCharge: any; currency: Currency }) {
     const client = new MoodleClient(platform.url, platform.token);
 
     const [categoriesRaw, coursesRaw] = await Promise.all([client.getCategories(), client.getCourses()]);
@@ -441,7 +442,7 @@ export class SyncService {
 
     const totalBytes = Object.values(courseSizes).reduce((acc: number, s: any) => acc + s.content + s.backup + s.assignments + s.forums, 0);
     const monthlyCharge = platform.monthlyCharge === null || platform.monthlyCharge === undefined ? null : Number(platform.monthlyCharge);
-    const financial = calculateFinancialMetrics(totalBytes, monthlyCharge);
+    const financial = calculateFinancialMetrics(totalBytes, monthlyCharge, platform.currency);
     const month = getMonthKey(now);
 
     try {
@@ -454,7 +455,7 @@ export class SyncService {
           totalBytes: BigInt(totalBytes),
           monthlyCharge: financial.monthlyCharge,
           costPerGb: financial.costPerGb,
-          currency: 'USD',
+          currency: financial.currency,
           income: financial.income,
           cost: financial.cost,
           margin: financial.margin,
@@ -465,6 +466,7 @@ export class SyncService {
           totalBytes: BigInt(totalBytes),
           monthlyCharge: financial.monthlyCharge,
           costPerGb: financial.costPerGb,
+          currency: financial.currency,
           income: financial.income,
           cost: financial.cost,
           margin: financial.margin,
@@ -490,7 +492,7 @@ export class SyncService {
    * multi-plataforma (runAllActivePlatformsInBackground). Lanza si se
    * cancela o si falla, para que el que llama decida cómo reaccionar.
    */
-  private async syncOnePlatform(platform: { id: string; url: string; token: string; name: string; monthlyCharge: any }) {
+  private async syncOnePlatform(platform: { id: string; url: string; token: string; name: string; monthlyCharge: any; currency: Currency }) {
     await this.syncPlatform(platform);
 
     // Fase 2, misma sincronización: matrícula/accesos/calificaciones/foros
