@@ -541,11 +541,13 @@ input:focus-visible {
 
 .session-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.4rem;
 }
 
 .session-actions > button {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .table-search,
