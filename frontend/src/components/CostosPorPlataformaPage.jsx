@@ -70,6 +70,16 @@ export default function CostosPorPlataformaPage({
               Plan contratado, GB ocupados, saldo frente al plan, recargo por excedente,
               acumulado del año y proyección a fin de año, mes a mes, por plataforma.
             </p>
+            <p className="panel-description" style={{ fontSize: '0.78rem', opacity: 0.85 }}>
+              "GB ocupados" solo cuenta lo que Moodle expone por Web Services: contenido de
+              curso, copias de seguridad, entregas de tareas y adjuntos de foro — no incluye
+              banco de preguntas, archivos privados de usuario, imágenes de curso/categoría,
+              caché, logs ni el tamaño de la base de datos, por lo que puede ser menor que el
+              "Tamaño total" que muestra el propio admin de Moodle o el panel de hosting.
+              "Gasto mensual" es el precio anual del plan contratado dividido entre 12 meses;
+              "Recargo por excedente" es el precio de "pago por uso extra" (ya mensual, no se
+              divide entre 12) multiplicado por los GB que superan el límite del plan ese mes.
+            </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <div className="grid gap-1.5">
@@ -105,11 +115,20 @@ export default function CostosPorPlataformaPage({
                 <TableHead>CIF</TableHead>
                 <TableHead>Cliente</TableHead>
                 <TableHead>Plataforma</TableHead>
+                <TableHead>URL</TableHead>
                 <TableHead>Plan</TableHead>
-                <TableHead>GB ocupados</TableHead>
-                <TableHead>Saldo</TableHead>
-                <TableHead>Gasto mensual</TableHead>
-                <TableHead>Recargo por excedente</TableHead>
+                <TableHead title="Suma de contenido de curso, backups, entregas de tareas y adjuntos de foro vía Web Services de Moodle. No incluye banco de preguntas, archivos privados, imágenes, caché, logs ni base de datos.">
+                  GB ocupados
+                </TableHead>
+                <TableHead title="GB del plan contratado menos los GB ocupados este mes (positivo = margen libre, negativo = excedido)">
+                  Saldo
+                </TableHead>
+                <TableHead title="Precio anual del plan contratado (tabla de precios de hosting + IPC) dividido entre 12 meses">
+                  Gasto mensual
+                </TableHead>
+                <TableHead title="GB que superan el límite del plan este mes × precio de 'pago por uso extra' de ese año (ya expresado por GB al mes, no se divide entre 12)">
+                  Recargo por excedente
+                </TableHead>
                 <TableHead>Acumulado año</TableHead>
                 <TableHead>Proyección fin de año</TableHead>
               </TableRow>
@@ -122,6 +141,11 @@ export default function CostosPorPlataformaPage({
                     <TableCell>{p.cif || '—'}</TableCell>
                     <TableCell>{p.clientName || '—'}</TableCell>
                     <TableCell>{formatPlatformDisplayName(p.name)}</TableCell>
+                    <TableCell>
+                      <a href={p.source} target="_blank" rel="noreferrer" style={{ color: 'var(--color-accent)' }}>
+                        {p.source}
+                      </a>
+                    </TableCell>
                     <TableCell>{plan ? `${plan.name} (${plan.diskGb} GB)` : '—'}</TableCell>
                     <TableCell>{monthGb !== null ? formatGigabytes(monthGb) : '—'}</TableCell>
                     <TableCell>

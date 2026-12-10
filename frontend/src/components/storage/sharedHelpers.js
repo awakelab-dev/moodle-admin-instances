@@ -456,25 +456,28 @@ export function handleBarChartHover(event, activeElements, chart) {
 // ej. Ibecon (plan PROFESSIONAL, 50GB) usando solo 30GB gasta el precio
 // base del plan (no se le cambia de plan), pero si llegase a usar 60GB
 // pagaría el base + 10GB extra al precio de la tabla de uso extra.
-// plan.priceWithIpc y extraGbRate.priceWithIpc son precios ANUALES (misma
-// tabla que mandó el cliente, "TABLA PLANES Y PRECIOS HOSTING: EVOLUCIÓN DE
-// PRECIOS" — Basic 2026 = 643,82 €/año, no al mes). Para un GASTO MENSUAL
-// hay que dividir ambos entre 12 antes de combinarlos con el excedente de
-// ese mes; de lo contrario "Gasto mensual" salía igual al precio anual
-// completo (bug encontrado por QA el 2026-12-02).
+// plan.priceWithIpc es un precio ANUAL (misma tabla que mandó el cliente,
+// "TABLA PLANES Y PRECIOS HOSTING: EVOLUCIÓN DE PRECIOS" — Basic 2026 =
+// 643,82 €/año, no al mes), así que para un GASTO MENSUAL hay que dividirlo
+// entre 12 antes de combinarlo con el excedente de ese mes; de lo contrario
+// "Gasto mensual" salía igual al precio anual completo (bug encontrado por
+// QA el 2026-12-02). extraGbRate.priceWithIpc, en cambio, es el precio de
+// "PAGO POR USO EXTRA" ya expresado en €/GB AL MES (no anual como el plan),
+// así que se aplica directo al excedente de ese mes sin dividir entre 12
+// (si no, se cobraría solo 1/12 del excedente real de cada mes).
 export const MONTHS_PER_YEAR = 12;
 
 // Gasto MENSUAL de un GB concreto bajo un plan (no necesariamente el actual
 // de la plataforma): precio base del plan prorrateado al mes + GB que
-// superan su límite al precio de "pago por uso extra" de ese mismo año,
-// también prorrateado al mes. Reutilizada para el mes seleccionado, el
+// superan su límite al precio de "pago por uso extra" de ese mismo mes (ya
+// mensual, sin prorratear). Reutilizada para el mes seleccionado, el
 // acumulado del año y la proyección de fin de año.
 export function computeSpendForGb(gb, plan, extraGbRate) {
   if (!plan) return null;
   const overGb = Math.max(0, (gb || 0) - plan.diskGb);
   const monthlyBase = plan.priceWithIpc / MONTHS_PER_YEAR;
-  const monthlyExtraRate = extraGbRate ? extraGbRate.priceWithIpc / MONTHS_PER_YEAR : 0;
-  const extraWithIpc = overGb * monthlyExtraRate;
+  const extraRate = extraGbRate ? extraGbRate.priceWithIpc : 0;
+  const extraWithIpc = overGb * extraRate;
   return {
     plan,
     overGb,
@@ -553,6 +556,7 @@ export async function exportStorageChartToExcel(adminTableRows, selectedMonth) {
       { header: 'CIF', key: 'cif', width: 16 },
       { header: 'Cliente', key: 'clientName', width: 36 },
       { header: 'Plataforma', key: 'name', width: 28 },
+      { header: 'URL', key: 'url', width: 32 },
       { header: 'Plan contratado', key: 'plan', width: 18 },
       { header: 'GB ocupados', key: 'usedGb', width: 14 },
       { header: 'Saldo', key: 'balance', width: 14 },
@@ -566,6 +570,7 @@ export async function exportStorageChartToExcel(adminTableRows, selectedMonth) {
       cif: row.platform.cif || '',
       clientName: row.platform.clientName || '',
       name: formatPlatformDisplayName(row.platform.name),
+      url: row.platform.source || '',
       plan: row.plan?.name || '',
       usedGb: row.monthGb !== null ? Math.round(row.monthGb * 100) / 100 : '',
       balance: row.spend ? Math.round((row.spend.plan.diskGb - row.monthGb) * 100) / 100 : '',

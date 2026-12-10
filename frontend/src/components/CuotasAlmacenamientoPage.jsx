@@ -116,6 +116,13 @@ export default function CuotasAlmacenamientoPage({
               Contenido total en GB por plataforma Moodle del mes elegido en "Mes" (arriba a la
               derecha), calculado desde el histórico real sincronizado de cada empresa.
             </p>
+            <p className="panel-description" style={{ fontSize: '0.78rem', opacity: 0.85 }}>
+              Este GB solo cuenta lo que Moodle expone por Web Services: contenido de curso,
+              copias de seguridad, entregas de tareas y adjuntos de foro — no incluye banco de
+              preguntas, archivos privados de usuario, imágenes de curso/categoría, caché, logs
+              ni el tamaño de la base de datos, por lo que puede ser menor que el "Tamaño total"
+              del propio admin de Moodle o del panel de hosting.
+            </p>
             <div className="chart-filter-row">
               <span className="chart-filter-label">Mostrar:</span>
               <ToggleGroup
