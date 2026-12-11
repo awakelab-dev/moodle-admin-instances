@@ -219,6 +219,12 @@ input:focus-visible {
   min-height: 0;
   overflow-y: auto;
   padding-right: 0.2rem;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE/Edge legacy */
+}
+
+.sidebar-nav::-webkit-scrollbar {
+  display: none; /* Chrome/Edge/Safari */
 }
 
 .sidebar-nav-category {
@@ -815,6 +821,82 @@ input:focus-visible {
   font-size: 0.72rem;
   font-weight: 700;
   cursor: pointer;
+}
+
+/* "Costos por plataforma": un bloque por plataforma en vez de una fila de
+   tabla, con cada campo en su propia etiqueta/valor — así nada se corta ni
+   hace falta scroll horizontal, sin importar lo largo que sea un nombre de
+   cliente o una URL (que se trunca aparte, es la única excepción). */
+.cs-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.cs-row {
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-control, 8px);
+  padding: 0.75rem 0.9rem;
+  background: var(--color-surface-muted, rgba(255, 255, 255, 0.02));
+}
+
+.cs-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding-bottom: 0.5rem;
+  margin-bottom: 0.6rem;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.cs-row-head strong {
+  font-size: 0.9rem;
+  color: var(--color-brand-strong);
+}
+
+.cs-row-subtitle {
+  display: block;
+  font-size: 0.72rem;
+  opacity: 0.7;
+  margin-top: 0.1rem;
+}
+
+.cs-row-url {
+  font-size: 0.78rem;
+  color: var(--color-accent);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-row-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.6rem 1rem;
+}
+
+.cs-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.cs-metric-label {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.7;
+}
+
+.cs-metric-value {
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 .chart-click-hint {

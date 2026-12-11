@@ -1,14 +1,25 @@
-import { formatPlatformDisplayName } from '@/lib/utils';
+import { formatPlatformDisplayName, formatClientDisplayName } from '@/lib/utils';
 import { formatGigabytes, formatMonthLabel, formatCurrencyPrecise } from '@/lib/formatters';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { useGlobalStorageData } from './storage/useGlobalStorageData';
 import { useAdminMonthData } from './storage/useAdminMonthData';
 import { useStorageSearch } from './storage/useStorageSearch';
 import { StorageSyncBanner } from './storage/StorageSyncBanner';
+import { InfoHint } from './storage/InfoHint';
 import { exportStorageChartToExcel } from './storage/sharedHelpers';
+
+const USED_GB_HINT =
+  'Suma de contenido de curso, backups, entregas de tareas y adjuntos de foro vía Web Services de Moodle. No incluye banco de preguntas, archivos privados, imágenes, caché, logs ni base de datos — por eso puede ser menor que el "Tamaño total" del admin de Moodle o del panel de hosting.';
+const BALANCE_HINT =
+  'GB del plan contratado menos los GB ocupados este mes (positivo = margen libre, negativo = excedido).';
+const MONTHLY_SPEND_HINT =
+  'Precio anual del plan contratado (tabla de precios de hosting + IPC) dividido entre 12 meses.';
+const SURCHARGE_HINT =
+  'GB que superan el límite del plan este mes × precio de "pago por uso extra" de ese año (ya expresado por GB al mes, no se divide entre 12).';
+const YTD_HINT = 'Suma del gasto mensual (plan + recargo) de enero al mes elegido, solo con los meses que tienen snapshot.';
+const PROJECTION_HINT = 'Estimación lineal sobre los últimos meses del año, no un dato real.';
 
 // Vista "Costos por plataforma": la tabla (CIF/Cliente/Plataforma/Plan/GB/
 // Saldo/Gasto/Recargo/Acumulado/Proyección) que antes vivía en el mismo card
@@ -68,17 +79,8 @@ export default function CostosPorPlataformaPage({
             <h3 className="card-title">Saldo, gasto y proyección ({formatMonthLabel(selectedMonth)})</h3>
             <p className="panel-description">
               Plan contratado, GB ocupados, saldo frente al plan, recargo por excedente,
-              acumulado del año y proyección a fin de año, mes a mes, por plataforma.
-            </p>
-            <p className="panel-description" style={{ fontSize: '0.78rem', opacity: 0.85 }}>
-              "GB ocupados" solo cuenta lo que Moodle expone por Web Services: contenido de
-              curso, copias de seguridad, entregas de tareas y adjuntos de foro — no incluye
-              banco de preguntas, archivos privados de usuario, imágenes de curso/categoría,
-              caché, logs ni el tamaño de la base de datos, por lo que puede ser menor que el
-              "Tamaño total" que muestra el propio admin de Moodle o el panel de hosting.
-              "Gasto mensual" es el precio anual del plan contratado dividido entre 12 meses;
-              "Recargo por excedente" es el precio de "pago por uso extra" (ya mensual, no se
-              divide entre 12) multiplicado por los GB que superan el límite del plan ese mes.
+              acumulado del año y proyección a fin de año, mes a mes, por plataforma. Pasa el
+              ratón sobre el icono de cada columna para ver cómo se calcula.
             </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -108,47 +110,43 @@ export default function CostosPorPlataformaPage({
           </div>
         </div>
 
-        <div style={{ overflowX: 'auto' }}>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>CIF</TableHead>
-                <TableHead>Cliente</TableHead>
-                <TableHead>Plataforma</TableHead>
-                <TableHead>URL</TableHead>
-                <TableHead>Plan</TableHead>
-                <TableHead title="Suma de contenido de curso, backups, entregas de tareas y adjuntos de foro vía Web Services de Moodle. No incluye banco de preguntas, archivos privados, imágenes, caché, logs ni base de datos.">
-                  GB ocupados
-                </TableHead>
-                <TableHead title="GB del plan contratado menos los GB ocupados este mes (positivo = margen libre, negativo = excedido)">
-                  Saldo
-                </TableHead>
-                <TableHead title="Precio anual del plan contratado (tabla de precios de hosting + IPC) dividido entre 12 meses">
-                  Gasto mensual
-                </TableHead>
-                <TableHead title="GB que superan el límite del plan este mes × precio de 'pago por uso extra' de ese año (ya expresado por GB al mes, no se divide entre 12)">
-                  Recargo por excedente
-                </TableHead>
-                <TableHead>Acumulado año</TableHead>
-                <TableHead>Proyección fin de año</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {adminTableRows.map(({ platform: p, monthGb, plan, spend, ytd, projection }) => {
-                const balance = spend ? spend.plan.diskGb - monthGb : null;
-                return (
-                  <TableRow key={p.id}>
-                    <TableCell>{p.cif || '—'}</TableCell>
-                    <TableCell>{p.clientName || '—'}</TableCell>
-                    <TableCell>{formatPlatformDisplayName(p.name)}</TableCell>
-                    <TableCell>
-                      <a href={p.source} target="_blank" rel="noreferrer" style={{ color: 'var(--color-accent)' }}>
-                        {p.source}
-                      </a>
-                    </TableCell>
-                    <TableCell>{plan ? `${plan.name} (${plan.diskGb} GB)` : '—'}</TableCell>
-                    <TableCell>{monthGb !== null ? formatGigabytes(monthGb) : '—'}</TableCell>
-                    <TableCell>
+        <div className="cs-rows">
+          {adminTableRows.map(({ platform: p, monthGb, plan, spend, ytd, projection }) => {
+            const balance = spend ? spend.plan.diskGb - monthGb : null;
+            const urlLabel = (p.source || '').replace(/^https?:\/\//, '').replace(/^www\./, '');
+            return (
+              <div className="cs-row" key={p.id}>
+                <div className="cs-row-head">
+                  <div>
+                    <strong>{formatPlatformDisplayName(p.name)}</strong>
+                    <span className="cs-row-subtitle">
+                      {p.clientName ? formatClientDisplayName(p.clientName) : '—'}
+                      {p.cif ? ` · CIF ${p.cif}` : ''}
+                    </span>
+                  </div>
+                  <a href={p.source} target="_blank" rel="noreferrer" className="cs-row-url">
+                    {urlLabel}
+                  </a>
+                </div>
+
+                <div className="cs-row-metrics">
+                  <div className="cs-metric">
+                    <span className="cs-metric-label">Plan</span>
+                    <span className="cs-metric-value">{plan ? `${plan.name} (${plan.diskGb} GB)` : '—'}</span>
+                  </div>
+                  <div className="cs-metric">
+                    <span className="cs-metric-label">
+                      GB ocupados
+                      <InfoHint text={USED_GB_HINT} />
+                    </span>
+                    <span className="cs-metric-value">{monthGb !== null ? formatGigabytes(monthGb) : '—'}</span>
+                  </div>
+                  <div className="cs-metric">
+                    <span className="cs-metric-label">
+                      Saldo
+                      <InfoHint text={BALANCE_HINT} />
+                    </span>
+                    <span className="cs-metric-value">
                       {balance !== null ? (
                         <span style={{ color: balance < 0 ? 'var(--color-danger)' : 'var(--color-accent)' }}>
                           {balance >= 0 ? '+' : ''}
@@ -157,26 +155,46 @@ export default function CostosPorPlataformaPage({
                       ) : (
                         '—'
                       )}
-                    </TableCell>
-                    <TableCell>{spend ? formatCurrencyPrecise(spend.withIpc, 'EUR') : '—'}</TableCell>
-                    <TableCell>
+                    </span>
+                  </div>
+                  <div className="cs-metric">
+                    <span className="cs-metric-label">
+                      Gasto mensual
+                      <InfoHint text={MONTHLY_SPEND_HINT} />
+                    </span>
+                    <span className="cs-metric-value">{spend ? formatCurrencyPrecise(spend.withIpc, 'EUR') : '—'}</span>
+                  </div>
+                  <div className="cs-metric">
+                    <span className="cs-metric-label">
+                      Recargo por excedente
+                      <InfoHint text={SURCHARGE_HINT} />
+                    </span>
+                    <span className="cs-metric-value">
                       {spend && spend.overGb > 0 ? formatCurrencyPrecise(spend.extraWithIpc, 'EUR') : '—'}
-                    </TableCell>
-                    <TableCell
-                      title={ytd ? `Calculado con ${ytd.monthsCounted} de ${ytd.monthsExpected} meses` : undefined}
-                    >
-                      {ytd && ytd.monthsCounted > 0 ? formatCurrencyPrecise(ytd.total, 'EUR') : '—'}
-                    </TableCell>
-                    <TableCell title="Estimación lineal sobre los últimos meses del año, no un dato real">
+                    </span>
+                  </div>
+                  <div className="cs-metric">
+                    <span className="cs-metric-label">
+                      Acumulado año
+                      <InfoHint text={YTD_HINT} />
+                    </span>
+                    <span className="cs-metric-value">{ytd && ytd.monthsCounted > 0 ? formatCurrencyPrecise(ytd.total, 'EUR') : '—'}</span>
+                  </div>
+                  <div className="cs-metric">
+                    <span className="cs-metric-label">
+                      Proyección fin de año
+                      <InfoHint text={PROJECTION_HINT} />
+                    </span>
+                    <span className="cs-metric-value">
                       {projection
                         ? `${formatGigabytes(projection.projectedGb)} · ${formatCurrencyPrecise(projection.withIpc, 'EUR')}/mes`
                         : '—'}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

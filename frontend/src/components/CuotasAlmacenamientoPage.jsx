@@ -9,6 +9,7 @@ import { useGlobalStorageData } from './storage/useGlobalStorageData';
 import { useAdminMonthData } from './storage/useAdminMonthData';
 import { useStorageSearch } from './storage/useStorageSearch';
 import { StorageSyncBanner } from './storage/StorageSyncBanner';
+import { InfoHint } from './storage/InfoHint';
 import {
   CHART_FONT_FAMILY,
   STORAGE_FILTER_OPTIONS,
@@ -111,17 +112,13 @@ export default function CuotasAlmacenamientoPage({
         <div className="panel-header panel-header-compact panel-header-split">
           <div>
             <p className="eyebrow">Cuotas de Almacenamiento</p>
-            <h3 className="card-title">Empresas vs. contenido total ({formatMonthLabel(selectedMonth)})</h3>
+            <h3 className="card-title">
+              Empresas vs. contenido total ({formatMonthLabel(selectedMonth)})
+              <InfoHint text='Este GB solo cuenta lo que Moodle expone por Web Services: contenido de curso, copias de seguridad, entregas de tareas y adjuntos de foro — no incluye banco de preguntas, archivos privados de usuario, imágenes de curso/categoría, caché, logs ni el tamaño de la base de datos, por lo que puede ser menor que el "Tamaño total" del propio admin de Moodle o del panel de hosting.' />
+            </h3>
             <p className="panel-description">
               Contenido total en GB por plataforma Moodle del mes elegido en "Mes" (arriba a la
               derecha), calculado desde el histórico real sincronizado de cada empresa.
-            </p>
-            <p className="panel-description" style={{ fontSize: '0.78rem', opacity: 0.85 }}>
-              Este GB solo cuenta lo que Moodle expone por Web Services: contenido de curso,
-              copias de seguridad, entregas de tareas y adjuntos de foro — no incluye banco de
-              preguntas, archivos privados de usuario, imágenes de curso/categoría, caché, logs
-              ni el tamaño de la base de datos, por lo que puede ser menor que el "Tamaño total"
-              del propio admin de Moodle o del panel de hosting.
             </p>
             <div className="chart-filter-row">
               <span className="chart-filter-label">Mostrar:</span>
