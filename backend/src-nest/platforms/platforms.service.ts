@@ -147,6 +147,8 @@ export class PlatformsService {
       source: p.url,
       token: maskToken(p.token),
       hasToken: !!p.token,
+      attendanceToken: maskToken(p.attendanceToken || ''),
+      hasAttendanceToken: !!p.attendanceToken,
       monthlyCharge: p.monthlyCharge === null ? null : Number(p.monthlyCharge),
       costPerGb: Number(process.env.GLOBAL_COST_PER_GB || 1),
       currency: p.currency,
@@ -188,6 +190,7 @@ export class PlatformsService {
         slug: slugifyPlatform(dto.name || dto.url),
         url: normalizedUrl,
         token: dto.token.trim(),
+        attendanceToken: dto.attendanceToken?.trim() || null,
         monthlyCharge,
         currency: 'USD',
         isActive: dto.isActive ?? true,
@@ -224,6 +227,12 @@ export class PlatformsService {
 
     if (dto.token !== undefined && dto.token.trim()) {
       data.token = dto.token.trim();
+    }
+
+    // attendanceToken sí admite borrarse (mandar cadena vacía), a diferencia
+    // de `token`, que es obligatorio y nunca puede quedar vacío.
+    if (dto.attendanceToken !== undefined) {
+      data.attendanceToken = dto.attendanceToken.trim() || null;
     }
 
     if (dto.monthlyCharge !== undefined) {

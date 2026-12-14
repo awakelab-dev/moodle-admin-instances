@@ -89,8 +89,12 @@ export class AttendanceController {
     const platform = await this.prisma.platform.findUniqueOrThrow({ where: { id: dto.platformId } });
     const client = this.access.clientFor(platform);
 
-    const resp: any = await client.call('core_course_get_courses_by_field', { field: 'id', value: dto.moodleCourseId });
-    const moodleCourse = (resp?.courses && resp.courses[0]) || (Array.isArray(resp) ? resp[0] : null);
+    // Se usa core_course_get_courses (sin filtro) y se busca el id en memoria
+    // en vez de core_course_get_courses_by_field: esta última casi nunca está
+    // habilitada en los tokens existentes, mientras que la primera ya es la
+    // que usan con éxito testConnection/listMoodleCourses en el resto de la app.
+    const allCourses: any[] = (await client.call('core_course_get_courses')) || [];
+    const moodleCourse = allCourses.find((c) => Number(c.id) === Number(dto.moodleCourseId));
     if (!moodleCourse) throw new NotFoundException('Curso no encontrado en Moodle, o el token no tiene permiso para verlo.');
 
     let imageSourceUrl: string | null = null;
