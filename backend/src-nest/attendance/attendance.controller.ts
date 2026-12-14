@@ -278,7 +278,17 @@ export class AttendanceController {
     const course = await this.access.getPlatformForCourse(courseId);
     await this.access.assertPlatformAllowed(user, course.platformId);
     const client = this.access.clientFor(course.platform);
-    const allGroups: any[] = (await client.call('core_group_get_course_groups', { courseid: course.moodleCourseId })) || [];
+    // Puerto de server.ts:1925-1980: el original usa axios directo y trata
+    // cualquier respuesta que no sea un array (p. ej. una excepción de
+    // permisos de Moodle) como "sin grupos", sin romper la pantalla.
+    // MoodleClient.call() sí lanza en ese caso, así que aquí se atrapa para
+    // igualar ese comportamiento en vez de devolver un 500 al frontend.
+    let allGroups: any[];
+    try {
+      allGroups = (await client.call('core_group_get_course_groups', { courseid: course.moodleCourseId })) || [];
+    } catch {
+      return [];
+    }
     if (allGroups.length === 0) return allGroups;
 
     // Puerto de server.ts:1980-2003: solo se devuelven grupos con al menos un

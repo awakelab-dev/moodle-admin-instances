@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AttendanceAccessService } from './attendance-access.service';
 import { AttendanceDefaultsService } from './attendance-defaults.service';
@@ -105,8 +105,16 @@ export class AttendanceEnrolmentService {
     await this.access.assertPlatformAllowed(currentUser, platformId);
     const platform = await this.platformById(platformId);
     const client = this.access.clientFor(platform);
-    const rules = await client.call('enrol_courseapproval_get_instances', { courseid: moodleCourseId });
-    return rules || [];
+    // Puerto de server.ts:2949-2970: el original devuelve un 400 con el
+    // mensaje de Moodle cuando el plugin enrol_courseapproval no está
+    // instalado o el token no tiene permiso, en vez de dejar que la
+    // excepción se propague como un 500 genérico sin información.
+    try {
+      const rules = await client.call('enrol_courseapproval_get_instances', { courseid: moodleCourseId });
+      return rules || [];
+    } catch (err: any) {
+      throw new BadRequestException(err?.message || 'No se pudieron obtener las reglas condicionales de Moodle');
+    }
   }
 
   async createConditionalRule(platformId: string, dto: CreateConditionalRuleDto, currentUser: PublicUser) {
