@@ -15,6 +15,7 @@ export default function ReglasCondicionalesTab({ course }) {
   const [rules, setRules] = useState([]);
   const [sourceCourseId, setSourceCourseId] = useState('');
   const [msg, setMsg] = useState(null);
+  const [pluginAvailable, setPluginAvailable] = useState(true);
 
   useEffect(() => {
     load();
@@ -25,16 +26,31 @@ export default function ReglasCondicionalesTab({ course }) {
     setTimeout(() => setMsg(null), 5000);
   }
 
+  // Un 400 de este endpoint significa que Moodle no reconoce
+  // enrol_courseapproval_get_instances: el plugin no está instalado en esta
+  // plataforma (o el token no tiene permiso), no un fallo de red.
+  function isPluginMissingError(err) {
+    return err.status === 400;
+  }
+
   async function load() {
     try {
-      const [cs, rs] = await Promise.all([
-        getAttendanceMoodleCourses(course.platformId),
-        getAttendanceConditionalRules(course.platformId, course.moodleCourseId),
-      ]);
+      const cs = await getAttendanceMoodleCourses(course.platformId);
       setMoodleCourses(cs);
-      setRules(rs);
     } catch (err) {
       flash(err.message, 'error');
+    }
+    try {
+      const rs = await getAttendanceConditionalRules(course.platformId, course.moodleCourseId);
+      setRules(rs);
+      setPluginAvailable(true);
+    } catch (err) {
+      setRules([]);
+      if (isPluginMissingError(err)) {
+        setPluginAvailable(false);
+      } else {
+        flash(err.message, 'error');
+      }
     }
   }
 
@@ -71,12 +87,21 @@ export default function ReglasCondicionalesTab({ course }) {
         </Alert>
       )}
 
-      <p className="panel-description">
-        Requiere el plugin <code>enrol_courseapproval</code> instalado en esta plataforma Moodle.
-      </p>
+      {pluginAvailable ? (
+        <p className="panel-description">
+          Requiere el plugin <code>enrol_courseapproval</code> instalado en esta plataforma Moodle.
+        </p>
+      ) : (
+        <Alert variant="destructive">
+          <AlertDescription>
+            El plugin <code>enrol_courseapproval</code> no está instalado en esta plataforma Moodle (o el token no
+            tiene permiso para usarlo). No se pueden crear ni ver reglas condicionales hasta que se instale.
+          </AlertDescription>
+        </Alert>
+      )}
 
       <div className="asis-form-actions">
-        <Select value={sourceCourseId} onValueChange={setSourceCourseId}>
+        <Select value={sourceCourseId} onValueChange={setSourceCourseId} disabled={!pluginAvailable}>
           <SelectTrigger className="w-80"><SelectValue placeholder="Curso origen…" /></SelectTrigger>
           <SelectContent>
             {moodleCourses.map((c) => (
@@ -84,20 +109,22 @@ export default function ReglasCondicionalesTab({ course }) {
             ))}
           </SelectContent>
         </Select>
-        <Button type="button" disabled={!sourceCourseId} onClick={handleCreate}>Añadir regla</Button>
+        <Button type="button" disabled={!sourceCourseId || !pluginAvailable} onClick={handleCreate}>Añadir regla</Button>
       </div>
 
-      <div className="asis-group-rules-list">
-        {rules.map((r) => (
-          <div key={r.id} className="asis-group-rule-row">
-            <span>Curso origen: {r.sourcecourseid} · Rol: {r.roleid}</span>
-            <Button type="button" size="sm" variant="destructive" onClick={() => handleDelete(r.id)}>
-              <Trash2 size={14} />
-            </Button>
-          </div>
-        ))}
-        {rules.length === 0 && <p className="empty">Sin reglas condicionales para este curso.</p>}
-      </div>
+      {pluginAvailable && (
+        <div className="asis-group-rules-list">
+          {rules.map((r) => (
+            <div key={r.id} className="asis-group-rule-row">
+              <span>Curso origen: {r.sourcecourseid} · Rol: {r.roleid}</span>
+              <Button type="button" size="sm" variant="destructive" onClick={() => handleDelete(r.id)}>
+                <Trash2 size={14} />
+              </Button>
+            </div>
+          ))}
+          {rules.length === 0 && <p className="empty">Sin reglas condicionales para este curso.</p>}
+        </div>
+      )}
     </div>
   );
 }

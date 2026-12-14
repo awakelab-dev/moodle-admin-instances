@@ -39,9 +39,30 @@ Si en el futuro se necesita de verdad una columna de sábado (p. ej. un curso qu
 sí tenga clase ese día), hay que:
 1. Añadir un campo estructurado de horario por día a `AttendanceGroupRule`
    (p. ej. `scheduleByDay Json?`).
-2. Editarlo desde la UI de reglas de grupo (`GruposCalendarioModal.jsx`).
+2. Editarlo desde la UI de reglas de grupo (`GruposCalendarioTab.jsx`).
 3. Usarlo en `attendance-reports.service.ts` (función que construye las columnas
    del informe semanal) en vez de intentar adivinarlo a partir de `scheduleTime`.
+
+### No hay campo "Total horas" en la regla de grupo (heredado del original, intencionado)
+
+El modal de edición de grupo del original (`DashboardView.tsx:1089`, `tempTotalHours`)
+muestra un campo de texto "Total Horas", pero es un campo muerto: se declara, se
+renderiza y se edita en el `state` local del componente, pero **nunca se precarga**
+al abrir el modal con los datos existentes ni **se incluye** en el payload que se
+envía a `POST /api/attendance-settings` (confirmado leyendo ese handler en
+`server.ts:1761-1843`: no destructura `totalHours` de `req.body`, solo
+`groupName/minMinutesPerDay/globalAttendancePercent/scheduleTime/startDate/
+endDate/holidays/schedule`). El modelo Mongo `attendanceSettings` tampoco tiene
+ese campo. Es decir: el usuario puede escribir algo ahí, pero se pierde al
+guardar, en el propio original.
+
+(El curso sí tiene un campo `totalHours` real y funcional, pero es a nivel de
+*curso*, no de grupo — `AttendanceCourse.totalHours`, editable vía `PUT
+/api/attendance/courses/:id/settings`, ya portado.)
+
+Por eso este módulo no añadió un "Total horas" a `AttendanceGroupRule`
+(`GruposCalendarioTab.jsx`): sería una funcionalidad nueva, no una corrección de
+una pérdida real — el campo nunca funcionó en el original tampoco.
 
 ### Diagnóstico de permisos (`GET /attendance/courses/:courseId/diagnostics`)
 
