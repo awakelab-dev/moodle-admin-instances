@@ -151,6 +151,15 @@ export class MoodleClient {
     return this.call('mod_forum_get_forum_discussions', { forumid: forumId, sortorder, page, perpage });
   }
 
+  /**
+   * wsfunction: local_insightsattendance_get_zoom_attendance (plugin propio,
+   * moodle-plugin/insightsattendance). Sesiones de Zoom con id > sinceid,
+   * cada una con sus participantes; devuelve { sessions, lastid, hasmore }.
+   */
+  getZoomAttendance(sinceId: number, limit = 200) {
+    return this.call('local_insightsattendance_get_zoom_attendance', { sinceid: sinceId, limit });
+  }
+
   /** wsfunction: mod_forum_get_discussion_posts. Devuelve los posts de una discusión con sus adjuntos (attachments / imágenes inline). */
   getDiscussionPosts(discussionId: number) {
     return this.call('mod_forum_get_discussion_posts', { discussionid: discussionId });

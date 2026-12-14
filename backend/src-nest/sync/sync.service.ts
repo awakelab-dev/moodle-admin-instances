@@ -4,6 +4,7 @@ import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { SyncProgressService } from './sync-progress.service';
 import { CoursesSyncService } from './courses-sync.service';
+import { AttendanceSyncService } from './attendance-sync.service';
 import { MoodleClient } from './moodle-client.service';
 import { calculateFinancialMetrics, getMonthKey } from '../common/platform-utils';
 import {
@@ -82,6 +83,7 @@ export class SyncService {
     private prisma: PrismaService,
     private progress: SyncProgressService,
     private coursesSyncService: CoursesSyncService,
+    private attendanceSyncService: AttendanceSyncService,
   ) {}
 
   /**
@@ -525,6 +527,18 @@ export class SyncService {
         if (this.progress.isCancelRequested()) throw new SyncCancelledError();
       },
     );
+
+    // Paso final, rapido e incremental: asistencia de Zoom (solo plataformas
+    // con el plugin local_insightsattendance). Nunca falla la sincronizacion:
+    // el resultado queda en attendanceStatus de la plataforma.
+    const current = this.progress.get();
+    if (current) current.current_step = 'Sincronizando asistencia de Zoom';
+    if (!this.attendanceSyncService.isRunning(platform.id)) {
+      const result = await this.attendanceSyncService.syncPlatform(platform);
+      if (result.status === 'error') {
+        console.warn(`  ⚠ Asistencia ${platform.name}: ${result.error}`);
+      }
+    }
   }
 
   /**

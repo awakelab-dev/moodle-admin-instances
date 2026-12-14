@@ -2573,3 +2573,156 @@ input:focus-visible {
 .placeholder-chip-remove:hover {
   background: rgba(1, 25, 50, 0.35);
 }
+
+/* ─── Asistencia (AttendancePage) ─── */
+.att-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(150px, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 900px) {
+  .att-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .att-filters {
+    grid-template-columns: 1fr;
+  }
+}
+
+.att-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.att-short-toggle {
+  margin-top: 0.75rem;
+}
+
+.att-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border-soft);
+}
+
+.att-status-actions {
+  display: inline-flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.att-clickable {
+  cursor: pointer;
+}
+
+.att-clickable:hover td {
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+.att-sheet-wrapper {
+  max-height: 70vh;
+}
+
+.att-sheet {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+}
+
+.att-sheet th,
+.att-sheet td {
+  white-space: nowrap;
+  padding: 0.4rem 0.55rem;
+  border-bottom: 1px solid var(--color-border-soft);
+  font-size: 0.8rem;
+}
+
+.att-sheet thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-surface);
+}
+
+.att-sheet .att-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--color-surface);
+  min-width: 220px;
+  max-width: 280px;
+  white-space: normal;
+}
+
+.att-sheet thead .att-sticky {
+  z-index: 3;
+}
+
+.att-session-head {
+  text-align: center;
+}
+
+.att-session-head .cs-breadcrumb-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+
+.att-session-time {
+  font-size: 0.68rem;
+  opacity: 0.7;
+}
+
+.att-name {
+  font-weight: 600;
+}
+
+.att-cell {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.att-cell-present {
+  background: color-mix(in srgb, var(--color-success) 26%, transparent);
+}
+
+.att-cell-partial {
+  background: color-mix(in srgb, #f59e0b 32%, transparent);
+}
+
+.att-cell-absent {
+  color: var(--color-text-secondary);
+}
+
+.att-total-row td {
+  font-weight: 700;
+  border-top: 2px solid var(--color-border);
+}
+
+.att-absent-list {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+  columns: 2 260px;
+  font-size: 0.82rem;
+}
+
+.att-absent-list li {
+  margin-bottom: 0.2rem;
+  break-inside: avoid;
+}
+
+.att-muted {
+  font-size: 0.74rem;
+  color: var(--color-text-secondary);
+}

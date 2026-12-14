@@ -112,6 +112,16 @@ model Platform {
   // afectar al otro.
   securityApiKeyHash String? @map("security_api_key_hash")
 
+  // Sincronizacion de "Asistencia" (sesiones de Zoom), separada de las otras
+  // dos: lee el web service del plugin local_insightsattendance, que solo
+  // esta instalado en algunas plataformas. attendanceStatus: 'ok' |
+  // 'plugin_missing' (el plugin no esta o su funcion no esta en el servicio
+  // del token) | 'error' (cualquier otro fallo, detalle en attendanceError).
+  // Null = nunca se intento.
+  attendanceSyncedAt DateTime? @map("attendance_synced_at")
+  attendanceStatus   String?   @map("attendance_status")
+  attendanceError    String?   @map("attendance_error")
+
   courses     Course[]
   users       MoodleUser[]
   snapshots   PlatformSnapshot[]
@@ -120,8 +130,72 @@ model Platform {
   notificationRules NotificationRule[]
   notificationDeliveryLogs NotificationDeliveryLog[]
   securityPatterns SecuritySuspiciousPattern[]
+  zoomSessions     ZoomSession[]
 
   @@map("platforms")
+}
+
+// Sesion de Zoom ya celebrada, tal como la registra mod_zoom en cada Moodle
+// (tabla zoom_meeting_details, que su tarea get_meeting_reports llena a
+// diario con el informe de participantes de Zoom). Se copia aqui con el web
+// service del plugin local_insightsattendance (ver AttendanceSyncService).
+// Una sesion es una OCURRENCIA concreta de una reunion (una reunion
+// recurrente tiene varias). courseId/cmId = 0 si la actividad Zoom se borro
+// en Moodle despues de la sesion.
+model ZoomSession {
+  id               String   @id @default(uuid())
+  platformId       String   @map("platform_id")
+  platform         Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+
+  moodleSessionId  Int      @map("moodle_session_id") // zoom_meeting_details.id
+  courseId         Int      @map("course_id")
+  cmId             Int      @map("cm_id")
+  zoomId           Int      @map("zoom_id") // instancia de la actividad (tabla zoom)
+  activityName     String   @default("") @map("activity_name")
+  meetingId        String   @default("") @map("meeting_id")
+  uuid             String   @default("")
+  topic            String   @default("")
+  webinar          Boolean  @default(false)
+  startTime        DateTime @map("start_time")
+  endTime          DateTime @map("end_time")
+  durationMinutes  Int      @default(0) @map("duration_minutes")
+  totalMinutes     Int      @default(0) @map("total_minutes")
+  participantsCount Int     @default(0) @map("participants_count")
+  syncedAt         DateTime @default(now()) @map("synced_at")
+
+  participants ZoomParticipant[]
+
+  @@unique([platformId, moodleSessionId], name: "platform_zoom_session_unique")
+  @@index([platformId, courseId])
+  @@index([platformId, startTime])
+  @@map("zoom_sessions")
+}
+
+// Un tramo de conexion de una persona a una sesion (zoom_meeting_participants):
+// quien se desconecta y vuelve a entrar tiene varias filas, y quien entra
+// desde dos dispositivos tiene tramos solapados — el tiempo real de cada
+// persona se calcula uniendo intervalos, no sumando duraciones (ver
+// AttendanceService). userId null = Zoom no lo pudo asociar a un usuario de
+// Moodle (invitado, o entro con otro email).
+model ZoomParticipant {
+  id              String      @id @default(uuid())
+  sessionId       String      @map("session_id")
+  session         ZoomSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  platformId      String      @map("platform_id")
+
+  moodleRowId     Int         @map("moodle_row_id") // zoom_meeting_participants.id
+  userId          Int?        @map("user_id")
+  zoomUserId      String      @default("") @map("zoom_user_id")
+  name            String      @default("")
+  email           String      @default("")
+  joinTime        DateTime    @map("join_time")
+  leaveTime       DateTime    @map("leave_time")
+  durationSeconds Int         @default(0) @map("duration_seconds")
+
+  @@unique([platformId, moodleRowId], name: "platform_zoom_participant_unique")
+  @@index([sessionId])
+  @@index([platformId, userId])
+  @@map("zoom_participants")
 }
 
 // Catalogo cerrado de planes de hosting (BASIC/PROFESSIONAL/EXPERT) — GB

@@ -3,7 +3,7 @@
 // vistas (sin react-router, solo estado local `view`) y el sidebar con sus
 // tres categorías colapsables.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog, CalendarCheck } from 'lucide-react';
 import {
   clearAuthSession,
   getCurrentUser,
@@ -26,6 +26,7 @@ const HistoricoConsumosPage = lazy(() => import('./components/HistoricoConsumosP
 const MargenesPage = lazy(() => import('./components/MargenesPage'));
 const InsightsPage = lazy(() => import('./components/InsightsPage'));
 const CoursesStudentsPage = lazy(() => import('./components/CoursesStudentsPage'));
+const AttendancePage = lazy(() => import('./components/AttendancePage'));
 const NotificationsPage = lazy(() => import('./components/NotificationsPage'));
 const ScormPage = lazy(() => import('./components/ScormPage'));
 const SecurityPage = lazy(() => import('./components/SecurityPage'));
@@ -284,6 +285,7 @@ export default function App() {
       />
     ),
     'courses-students': <CoursesStudentsPage />,
+    attendance: <AttendancePage userRole={currentUserRole} />,
     notifications: <NotificationsPage />,
     scorm: <ScormPage />,
     security: <SecurityPage />,
@@ -425,6 +427,14 @@ export default function App() {
               >
                 <GraduationCap size={16} />
                 Cursos y Alumnos
+              </button>
+              <button
+                type="button"
+                className={`sidebar-nav-item ${resolvedView === 'attendance' ? 'active' : ''}`}
+                onClick={() => setView('attendance')}
+              >
+                <CalendarCheck size={16} />
+                Asistencia
               </button>
               {isAdmin && (
                 <button

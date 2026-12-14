@@ -353,3 +353,14 @@ export const revokeSecurityApiKey = (platformId) =>
     invalidateCache('platforms');
     return result;
   });
+
+/* ─── Asistencia (sesiones de Zoom, plugin local_insightsattendance) ─── */
+export const getAttendancePlatforms = () => request('/attendance/platforms', { cache: 'no-store' });
+export const getAttendanceCourses = (platformId, params = {}) =>
+  request(buildPath(`/attendance/platforms/${platformId}/courses`, params), { cache: 'no-store' });
+export const getCourseAttendance = (platformId, courseId, params = {}) =>
+  request(buildPath(`/attendance/platforms/${platformId}/courses/${courseId}`, params), { cache: 'no-store' });
+export const getAttendanceSession = (sessionId) =>
+  request(`/attendance/sessions/${sessionId}`, { cache: 'no-store' });
+export const syncAttendance = (platformId, full = false) =>
+  request(`/attendance/platforms/${platformId}/sync`, { method: 'POST', body: JSON.stringify({ full }) });
