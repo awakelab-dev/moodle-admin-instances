@@ -24,7 +24,7 @@ export function parseHoraDecimal(str: string | undefined | null, fallback: numbe
   return fallback;
 }
 
-function parseHorario(horarioTexto: string | undefined | null): { horaInicio: number; horaFin: number } {
+export function parseHorario(horarioTexto: string | undefined | null): { horaInicio: number; horaFin: number } {
   let horaInicio = 0;
   let horaFin = 24;
   if (horarioTexto && horarioTexto.includes('-')) {

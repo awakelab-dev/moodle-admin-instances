@@ -16,6 +16,7 @@ import { RegisterCourseDto } from './dto/register-course.dto';
 import { UpdateCourseSettingsDto } from './dto/update-course-settings.dto';
 import { UpsertGroupRuleDto } from './dto/upsert-group-rule.dto';
 import { ReorderCoursesDto } from './dto/reorder-courses.dto';
+import { SyncOrderFromMoodleDto } from './dto/sync-order-from-moodle.dto';
 import { BulkEnrolDto } from './dto/bulk-enrol.dto';
 import { CreateConditionalRuleDto } from './dto/create-conditional-rule.dto';
 
@@ -89,15 +90,25 @@ export class AttendanceController {
     const platform = await this.prisma.platform.findUniqueOrThrow({ where: { id: dto.platformId } });
     const client = this.access.clientFor(platform);
 
-    // Se usa core_course_get_courses (sin filtro) y se busca el id en memoria
-    // en vez de core_course_get_courses_by_field: esta última casi nunca está
-    // habilitada en los tokens existentes, mientras que la primera ya es la
-    // que usan con éxito testConnection/listMoodleCourses en el resto de la app.
-    const allCourses: any[] = (await client.call('core_course_get_courses')) || [];
-    const moodleCourse = allCourses.find((c) => Number(c.id) === Number(dto.moodleCourseId));
+    // Plan preferido: core_course_get_courses_by_field, porque solo esta
+    // función devuelve `overviewfiles` (imagen oficial del curso, Plan A de
+    // imagen más abajo). Si el token no tiene permiso para ella (como pasa en
+    // la mayoría de tokens de sincronización normales), se cae a
+    // core_course_get_courses filtrando por id — se pierde la posibilidad del
+    // Plan A, pero el registro no falla del todo.
+    let moodleCourse: any = null;
+    try {
+      const resp: any = await client.call('core_course_get_courses_by_field', { field: 'id', value: dto.moodleCourseId });
+      moodleCourse = (resp?.courses && resp.courses[0]) || (Array.isArray(resp) ? resp[0] : null);
+    } catch {
+      // Sin permiso para courses_by_field — se intenta con courses_get_courses más abajo.
+    }
+    if (!moodleCourse) {
+      const allCourses: any[] = (await client.call('core_course_get_courses')) || [];
+      moodleCourse = allCourses.find((c) => Number(c.id) === Number(dto.moodleCourseId)) || null;
+    }
     if (!moodleCourse) throw new NotFoundException('Curso no encontrado en Moodle, o el token no tiene permiso para verlo.');
 
-    let imageSourceUrl: string | null = null;
     const buildFileUrl = (raw: string) => {
       let url = raw;
       if (url.includes('/pluginfile.php') && !url.includes('/webservice/pluginfile.php')) {
@@ -105,12 +116,43 @@ export class AttendanceController {
       }
       return url;
     };
+
+    // Plan A: imagen oficial subida al curso (overviewfiles — solo disponible
+    // si arriba se pudo usar core_course_get_courses_by_field).
+    let imageSourceUrl: string | null = null;
     if (moodleCourse.overviewfiles?.length > 0) {
       imageSourceUrl = buildFileUrl(moodleCourse.overviewfiles[0].fileurl);
     } else if (moodleCourse.summary?.includes('<img')) {
+      // Plan B: imagen incrustada en el HTML del resumen del curso.
       const match = moodleCourse.summary.match(/src="([^"]+)"/);
       if (match) imageSourceUrl = buildFileUrl(match[1]);
-    } else if (moodleCourse.courseimage) {
+    }
+
+    // Plan C: foto incrustada en el contenido del curso (banner de alguna
+    // sección o módulo). Requiere que el token tenga acceso al curso; si
+    // falla (p. ej. por permisos), se ignora sin romper el registro.
+    if (!imageSourceUrl) {
+      try {
+        const sections: any[] = (await client.call('core_course_get_contents', { courseid: dto.moodleCourseId })) || [];
+        outer: for (const section of sections) {
+          const htmlBlocks = [section.summary, ...(section.modules || []).map((m: any) => m.description)];
+          for (const html of htmlBlocks) {
+            if (html && html.includes('<img')) {
+              const match = html.match(/src="([^"]+)"/);
+              if (match && /\.(png|jpe?g|gif|webp|svg)/i.test(match[1])) {
+                imageSourceUrl = buildFileUrl(match[1]);
+                break outer;
+              }
+            }
+          }
+        }
+      } catch {
+        // Sin permiso para core_course_get_contents — se sigue al Plan D.
+      }
+    }
+
+    // Plan D: imagen que genera Moodle (patrón de colores) como último recurso.
+    if (!imageSourceUrl && moodleCourse.courseimage) {
       imageSourceUrl = buildFileUrl(moodleCourse.courseimage);
     }
 
@@ -162,6 +204,72 @@ export class AttendanceController {
     return { ok: true };
   }
 
+  // Lee core_course_get_contents del curso padre (el que agrupa el
+  // itinerario en Moodle, vía el plugin "subcourse") y reordena los cursos
+  // registrados según el orden de sus módulos/secciones, emparejando por
+  // shortname al inicio del nombre del módulo o por fullname normalizado.
+  // Puerto directo de server.ts:2352 (handleSyncOrderFromMoodle en el
+  // original); los cursos registrados sin coincidencia van al final.
+  @Post('courses/sync-order-from-moodle')
+  @Roles('admin')
+  async syncOrderFromMoodle(@Body() dto: SyncOrderFromMoodleDto, @CurrentUser() user: PublicUser) {
+    const registered = await this.prisma.attendanceCourse.findMany({
+      where: dto.itineraryId ? { itineraryId: dto.itineraryId } : {},
+      include: { platform: true },
+    });
+    if (registered.length === 0) {
+      throw new NotFoundException('No hay cursos registrados para este itinerario.');
+    }
+
+    const platform = registered[0].platform;
+    await this.access.assertPlatformAllowed(user, platform.id);
+    const client = this.access.clientFor(platform);
+
+    const sections: any[] = (await client.call('core_course_get_contents', { courseid: dto.parentMoodleCourseId })) || [];
+
+    const normalize = (s: string) => (s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const orderedIds: string[] = [];
+    const log: string[] = [];
+
+    for (const section of sections) {
+      for (const mod of section.modules || []) {
+        const modNameNorm = normalize(mod.name);
+        if (!modNameNorm) continue;
+
+        const matched = registered.find((r) => {
+          const sn = normalize(r.shortname);
+          if (sn && modNameNorm.startsWith(sn)) return true;
+          const fn = normalize(r.fullname);
+          if (fn && (modNameNorm.includes(fn) || fn.includes(modNameNorm))) return true;
+          return false;
+        });
+
+        if (matched && !orderedIds.includes(matched.id)) {
+          orderedIds.push(matched.id);
+          log.push(`Sección ${section.section} [${mod.modname}] "${mod.name}" → ${matched.shortname}`);
+        } else if (!matched) {
+          log.push(`Sección ${section.section} [${mod.modname}] "${mod.name}" → SIN COINCIDENCIA`);
+        }
+      }
+    }
+
+    if (orderedIds.length === 0) {
+      throw new NotFoundException('No se encontraron coincidencias entre los módulos del curso padre y los cursos registrados.');
+    }
+
+    let applied = 0;
+    for (let i = 0; i < orderedIds.length; i++) {
+      await this.prisma.attendanceCourse.update({ where: { id: orderedIds[i] }, data: { sortOrder: i } });
+      applied++;
+    }
+    const remaining = registered.filter((r) => !orderedIds.includes(r.id));
+    for (let i = 0; i < remaining.length; i++) {
+      await this.prisma.attendanceCourse.update({ where: { id: remaining[i].id }, data: { sortOrder: orderedIds.length + i } });
+    }
+
+    return { ok: true, applied, log, message: `${applied} cursos reordenados desde Moodle` };
+  }
+
   // ───────────────────── Reglas de grupo + calendario ─────────────────────
 
   @Roles('admin', 'limited')
@@ -170,8 +278,25 @@ export class AttendanceController {
     const course = await this.access.getPlatformForCourse(courseId);
     await this.access.assertPlatformAllowed(user, course.platformId);
     const client = this.access.clientFor(course.platform);
-    const groups: any[] = await client.call('core_group_get_course_groups', { courseid: course.moodleCourseId });
-    return groups || [];
+    const allGroups: any[] = (await client.call('core_group_get_course_groups', { courseid: course.moodleCourseId })) || [];
+    if (allGroups.length === 0) return allGroups;
+
+    // Puerto de server.ts:1980-2003: solo se devuelven grupos con al menos un
+    // alumno matriculado (un grupo vacío no sirve para asignarle una regla de
+    // asistencia). Si la llamada de miembros falla, se devuelven todos sin
+    // filtrar en vez de romper la pantalla.
+    try {
+      const memberParams: Record<string, any> = {};
+      allGroups.forEach((g: any, i: number) => { memberParams[`groupids[${i}]`] = g.id; });
+      const membersByGroup: any[] = (await client.call('core_group_get_group_members', memberParams)) || [];
+      const groupsWithMembers = new Set<number>();
+      for (const m of membersByGroup) {
+        if (Array.isArray(m.userids) && m.userids.length > 0) groupsWithMembers.add(Number(m.groupid));
+      }
+      return allGroups.filter((g: any) => groupsWithMembers.has(Number(g.id)));
+    } catch {
+      return allGroups;
+    }
   }
 
   @Roles('admin', 'limited')
@@ -199,6 +324,8 @@ export class AttendanceController {
   async deleteGroupRule(@Param('courseId') courseId: string, @Param('moodleGroupId', ParseIntPipe) moodleGroupId: number, @CurrentUser() user: PublicUser) {
     const course = await this.access.getPlatformForCourse(courseId);
     await this.access.assertPlatformAllowed(user, course.platformId);
+    const existing = await this.prisma.attendanceGroupRule.findUnique({ where: { courseId_moodleGroupId: { courseId, moodleGroupId } } });
+    if (!existing) throw new NotFoundException('No existe una regla de asistencia para ese grupo.');
     await this.prisma.attendanceGroupRule.delete({ where: { courseId_moodleGroupId: { courseId, moodleGroupId } } });
     return { ok: true };
   }
@@ -218,23 +345,54 @@ export class AttendanceController {
     await this.access.assertPlatformAllowed(user, course.platformId);
     const client = this.access.clientFor(course.platform);
 
-    const probes: [string, string, Record<string, any>][] = [
-      ['core_enrol_get_enrolled_users', 'core_enrol_get_enrolled_users', { courseid: course.moodleCourseId }],
-      ['core_group_get_course_groups', 'core_group_get_course_groups', { courseid: course.moodleCourseId }],
-      ['enrol_manual_enrol_users', 'enrol_manual_enrol_users', { 'enrolments[0][roleid]': 0, 'enrolments[0][userid]': 0, 'enrolments[0][courseid]': 0 }],
-      ['enrol_courseapproval_get_instances', 'enrol_courseapproval_get_instances', { courseid: course.moodleCourseId }],
-      ['local_wsgetlog_get_logs', 'local_wsgetlog_get_logs', { courseid: course.moodleCourseId, since: 0, until: 0, userid: 0, limit: 1 }],
-    ];
-    const results: Record<string, { ok: boolean; detail: string }> = {};
-    for (const [label, wsfunction, params] of probes) {
+    // Puerto literal de server.ts:3081-3146 (probe + clasificación por
+    // errorcode): "invalidparameter"/"missingparam" y
+    // "invalidrecord"/"dml_missing_record_exception" significan que la
+    // función SÍ está disponible (solo falló el dato de prueba, vacío o
+    // inexistente a propósito); solo "accessexception"/"nopermissions" (o
+    // cualquier otro código) cuentan como función no disponible.
+    const probe = async (label: string, wsfunction: string, params: Record<string, any> = {}) => {
       try {
-        await client.call(wsfunction, params);
-        results[label] = { ok: true, detail: 'Función accesible' };
+        const data: any = await client.callRaw(wsfunction, params);
+        if (data && data.exception) {
+          if (data.errorcode === 'invalidparameter' || data.errorcode === 'missingparam') {
+            return { ok: true, detail: 'Función accesible (error de parámetros esperado en prueba)' };
+          }
+          if (data.errorcode === 'invalidrecord' || data.errorcode === 'dml_missing_record_exception') {
+            return { ok: true, detail: 'Función accesible (registro de prueba no existe, normal)' };
+          }
+          if (data.errorcode === 'accessexception' || data.errorcode === 'nopermissions') {
+            return { ok: false, detail: `Sin permiso: ${data.message}` };
+          }
+          return { ok: false, detail: `Error Moodle [${data.errorcode}]: ${data.message}` };
+        }
+        return { ok: true, detail: 'Función accesible y responde correctamente' };
       } catch (e: any) {
-        results[label] = { ok: false, detail: e?.message || 'Error desconocido' };
+        return { ok: false, detail: `Error de red: ${e?.message || 'desconocido'}` };
       }
-    }
-    return { ok: true, results };
+    };
+
+    const results: Record<string, { ok: boolean; detail: string }> = {};
+    results['core_enrol_get_enrolled_users'] = await probe('core_enrol_get_enrolled_users', 'core_enrol_get_enrolled_users', { courseid: course.moodleCourseId });
+    results['enrol_manual_enrol_users'] = await probe('enrol_manual_enrol_users', 'enrol_manual_enrol_users', {});
+    results['core_group_get_course_groups'] = await probe('core_group_get_course_groups', 'core_group_get_course_groups', { courseid: course.moodleCourseId });
+    results['core_group_get_group_members'] = await probe('core_group_get_group_members', 'core_group_get_group_members', { 'groupids[0]': 0 });
+    results['core_message_send_instant_messages'] = await probe('core_message_send_instant_messages', 'core_message_send_instant_messages', {});
+    results['enrol_courseapproval_get_instances'] = await probe('enrol_courseapproval_get_instances', 'enrol_courseapproval_get_instances', { courseid: course.moodleCourseId });
+    results['enrol_courseapproval_add_instance'] = await probe('enrol_courseapproval_add_instance', 'enrol_courseapproval_add_instance', {});
+    results['enrol_courseapproval_delete_instance'] = await probe('enrol_courseapproval_delete_instance', 'enrol_courseapproval_delete_instance', {});
+    results['core_group_create_groups'] = await probe('core_group_create_groups', 'core_group_create_groups', {});
+    results['core_group_add_group_members'] = await probe('core_group_add_group_members', 'core_group_add_group_members', {});
+    // Función propia de este puerto (no existe en el original): confirma si
+    // el plugin local_wsgetlog está instalado, antes de depender de él en sync.
+    results['local_wsgetlog_get_logs'] = await probe('local_wsgetlog_get_logs', 'local_wsgetlog_get_logs', { courseid: course.moodleCourseId, since: 0, until: 0, userid: 0, limit: 1 });
+
+    const entries = Object.entries(results);
+    const passing = entries.filter(([, r]) => r.ok).length;
+    const failing = entries.filter(([, r]) => !r.ok);
+    const summary = `${passing}/${entries.length} funciones OK${failing.length ? ' — ' + failing.map(([k]) => k).join(', ') + ' fallaron' : ''}`;
+
+    return { ok: failing.length === 0, summary, results };
   }
 
   // ───────────────────── Informes ─────────────────────

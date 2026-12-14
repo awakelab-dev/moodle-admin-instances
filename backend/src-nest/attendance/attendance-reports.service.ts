@@ -5,8 +5,8 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AttendanceAccessService } from './attendance-access.service';
 import { AttendanceDefaultsService } from './attendance-defaults.service';
-import { extraerSesiones } from './calc/session-calc';
-import { madridWeekday } from './calc/madrid-time';
+import { extraerSesiones, parseHorario } from './calc/session-calc';
+import { madridDecimalHour, madridWeekday } from './calc/madrid-time';
 import type { PublicUser } from '../auth/auth.service';
 
 const DAY_NAMES = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -287,11 +287,32 @@ export class AttendanceReportsService {
       if (dayRow && !esNoLectivo) {
         minutos = dayRow.minutes;
         const events = Array.isArray(dayRow.events) ? (dayRow.events as unknown as number[]) : [];
-        const sesiones = extraerSesiones(events, horario);
-        if (sesiones.length > 0) {
-          entrada = formatTimeMadrid(sesiones[0].startMs);
-          salida = formatTimeMadrid(sesiones[sesiones.length - 1].endMs);
-          sesionesStr = sesiones.map((s) => `${formatTimeMadrid(s.startMs)}-${formatTimeMadrid(s.endMs)}`).join(', ');
+
+        // Puerto literal de server.ts:1477-1525: entrada/salida salen del primer y
+        // último evento CRUDO dentro del horario del grupo (no de la sesión
+        // reconstruida); si ninguno cae dentro del horario (o el horario no es
+        // válido), se cae a firstTimestamp/lastTimestamp del día como respaldo.
+        const { horaInicio: limitStart, horaFin: limitEnd } = parseHorario(horario);
+        if (events.length > 0 && limitStart < limitEnd) {
+          const eventsInSchedule = events.filter((ts) => {
+            const hour = madridDecimalHour(ts);
+            return hour >= limitStart && hour < limitEnd;
+          });
+          if (eventsInSchedule.length > 0) {
+            const sorted = [...eventsInSchedule].sort((a, b) => a - b);
+            entrada = formatTimeMadrid(sorted[0]);
+            salida = formatTimeMadrid(sorted[sorted.length - 1]);
+          }
+        } else {
+          if (dayRow.firstTimestamp) entrada = formatTimeMadrid(dayRow.firstTimestamp.getTime());
+          if (dayRow.lastTimestamp) salida = formatTimeMadrid(dayRow.lastTimestamp.getTime());
+        }
+
+        if (events.length > 0) {
+          const sesiones = extraerSesiones(events, horario);
+          if (sesiones.length > 0) {
+            sesionesStr = sesiones.map((s) => `${formatTimeMadrid(s.startMs)}-${formatTimeMadrid(s.endMs)}`).join(', ');
+          }
         }
       }
 
