@@ -419,18 +419,19 @@ export class AttendanceController {
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
     @Query('groupId') groupId: string | undefined,
+    @Query('userQuery') userQuery: string | undefined,
     @Query('format') format: string | undefined,
     @CurrentUser() user: PublicUser,
     @Res() res: Response,
   ) {
     const gid = groupId ? Number(groupId) : undefined;
     if (format === 'xlsx') {
-      const { buffer, filename } = await this.reports.weeklyExcel(courseId, user, startDate, endDate, gid);
+      const { buffer, filename } = await this.reports.weeklyExcel(courseId, user, startDate, endDate, gid, userQuery);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', `attachment; filename=${filename}`);
       return res.send(buffer);
     }
-    const data = await this.reports.weeklyPreview(courseId, user, startDate, endDate, gid);
+    const data = await this.reports.weeklyPreview(courseId, user, startDate, endDate, gid, userQuery);
     return res.json({ ok: true, data });
   }
 
@@ -440,18 +441,19 @@ export class AttendanceController {
     @Param('courseId') courseId: string,
     @Query('date') date: string,
     @Query('groupId') groupId: string | undefined,
+    @Query('userQuery') userQuery: string | undefined,
     @Query('format') format: string | undefined,
     @CurrentUser() user: PublicUser,
     @Res() res: Response,
   ) {
     const gid = groupId ? Number(groupId) : undefined;
     if (format === 'xlsx') {
-      const { buffer, filename } = await this.reports.dailyExcel(courseId, user, date, gid);
+      const { buffer, filename } = await this.reports.dailyExcel(courseId, user, date, gid, userQuery);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', `attachment; filename=${filename}`);
       return res.send(buffer);
     }
-    const data = await this.reports.dailyPreview(courseId, user, date, gid);
+    const data = await this.reports.dailyPreview(courseId, user, date, gid, userQuery);
     return res.json({ ok: true, data });
   }
 

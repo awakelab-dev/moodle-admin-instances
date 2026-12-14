@@ -2730,3 +2730,7 @@ input:focus-visible {
   align-items: center;
   gap: 0.75rem;
 }
+
+.asis-detail-header > div {
+  flex: 1;
+}

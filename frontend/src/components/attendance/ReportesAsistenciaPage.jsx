@@ -3,7 +3,7 @@
 // descarga en el mismo formato Excel que la app original.
 import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
-import { getAttendanceCourses, getAttendanceWeeklyReport, getAttendanceDailyReport, downloadAttendanceWeeklyExcel, downloadAttendanceDailyExcel } from '../../api';
+import { getAttendanceCourses, getAttendanceWeeklyReport, getAttendanceDailyReport, downloadAttendanceWeeklyExcel, downloadAttendanceDailyExcel, getAttendanceMoodleGroups } from '../../api';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,6 +41,10 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
   const [endDate, setEndDate] = useState(fridayOf(mondayOf(today)));
   const [date, setDate] = useState(today);
 
+  const [groups, setGroups] = useState([]);
+  const [groupId, setGroupId] = useState('');
+  const [userQuery, setUserQuery] = useState('');
+
   const [weeklyRows, setWeeklyRows] = useState([]);
   const [dailyRows, setDailyRows] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -50,6 +54,15 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
     if (embedded) return;
     getAttendanceCourses().then(setCourses).catch((err) => flash(err.message, 'error'));
   }, [embedded]);
+
+  useEffect(() => {
+    if (!courseId) {
+      setGroups([]);
+      return;
+    }
+    setGroupId('');
+    getAttendanceMoodleGroups(courseId).then(setGroups).catch(() => setGroups([]));
+  }, [courseId]);
 
   useEffect(() => {
     if (courseId) loadPreview();
@@ -63,11 +76,12 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
   async function loadPreview() {
     setLoading(true);
     try {
+      const filters = { groupId: groupId || undefined, userQuery: userQuery || undefined };
       if (tab === 'weekly') {
-        const res = await getAttendanceWeeklyReport(courseId, { startDate, endDate });
+        const res = await getAttendanceWeeklyReport(courseId, { startDate, endDate, ...filters });
         setWeeklyRows(res.data);
       } else {
-        const res = await getAttendanceDailyReport(courseId, { date });
+        const res = await getAttendanceDailyReport(courseId, { date, ...filters });
         setDailyRows(res.data);
       }
     } catch (err) {
@@ -78,9 +92,10 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
   }
 
   async function handleDownload() {
+    const filters = { groupId: groupId || undefined, userQuery: userQuery || undefined };
     try {
-      if (tab === 'weekly') await downloadAttendanceWeeklyExcel(courseId, { startDate, endDate });
-      else await downloadAttendanceDailyExcel(courseId, { date });
+      if (tab === 'weekly') await downloadAttendanceWeeklyExcel(courseId, { startDate, endDate, ...filters });
+      else await downloadAttendanceDailyExcel(courseId, { date, ...filters });
     } catch (err) {
       flash(err.message, 'error');
     }
@@ -133,6 +148,20 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
               <Label>Hasta (viernes)</Label>
               <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
             </div>
+            <div>
+              <Label>Filtrar grupo</Label>
+              <Select value={groupId || 'todos'} onValueChange={(v) => setGroupId(v === 'todos' ? '' : v)}>
+                <SelectTrigger className="w-48"><SelectValue placeholder="Todos" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todos</SelectItem>
+                  {groups.map((g) => <SelectItem key={g.id} value={String(g.id)}>{g.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Buscar alumno</Label>
+              <Input value={userQuery} onChange={(e) => setUserQuery(e.target.value)} placeholder="Nombre o usuario…" />
+            </div>
             <Button type="button" onClick={loadPreview} disabled={!courseId}>Ver vista previa</Button>
             <Button type="button" variant="outline" onClick={handleDownload} disabled={!courseId}>
               <Download size={14} /> Descargar Excel
@@ -174,6 +203,20 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
             <div>
               <Label>Fecha</Label>
               <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            </div>
+            <div>
+              <Label>Filtrar grupo</Label>
+              <Select value={groupId || 'todos'} onValueChange={(v) => setGroupId(v === 'todos' ? '' : v)}>
+                <SelectTrigger className="w-48"><SelectValue placeholder="Todos" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todos</SelectItem>
+                  {groups.map((g) => <SelectItem key={g.id} value={String(g.id)}>{g.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Buscar alumno</Label>
+              <Input value={userQuery} onChange={(e) => setUserQuery(e.target.value)} placeholder="Nombre o usuario…" />
             </div>
             <Button type="button" onClick={loadPreview} disabled={!courseId}>Ver vista previa</Button>
             <Button type="button" variant="outline" onClick={handleDownload} disabled={!courseId}>

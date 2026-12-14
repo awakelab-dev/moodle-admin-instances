@@ -6,7 +6,7 @@
 // Las acciones por curso (grupos, informes, inscripción, reglas) ya no
 // abren modales: "Ver curso" navega a una vista de detalle con pestañas.
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowDownUp, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import {
   getPlatforms,
   getAttendanceItineraries,
@@ -18,9 +18,11 @@ import {
   reorderAttendanceCourses,
   deleteAttendanceCourse,
   syncAttendanceCourse,
+  syncAttendanceOrderFromMoodle,
   getAttendanceImageProxyUrl,
   getStoredAuthSession,
 } from '../../api';
+import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -86,6 +88,10 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
   const [courseForm, setCourseForm] = useState(EMPTY_COURSE_FORM);
   const [deleteCourseTarget, setDeleteCourseTarget] = useState(null);
   const [syncingId, setSyncingId] = useState(null);
+
+  const [showSyncOrderForm, setShowSyncOrderForm] = useState(false);
+  const [parentCourseIdInput, setParentCourseIdInput] = useState('');
+  const [syncingOrder, setSyncingOrder] = useState(false);
 
   useEffect(() => {
     load();
@@ -210,6 +216,25 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
     }
   }
 
+  async function handleSyncOrderFromMoodle() {
+    if (!parentCourseIdInput) return;
+    setSyncingOrder(true);
+    try {
+      const result = await syncAttendanceOrderFromMoodle({
+        parentMoodleCourseId: Number(parentCourseIdInput),
+        itineraryId: selectedItineraryId || undefined,
+      });
+      flash(result.message || `${result.applied} curso(s) reordenados`);
+      setShowSyncOrderForm(false);
+      setParentCourseIdInput('');
+      loadCourses(selectedItineraryId);
+    } catch (err) {
+      flash(err.message, 'error');
+    } finally {
+      setSyncingOrder(false);
+    }
+  }
+
   async function handleMove(course, direction) {
     const idx = courses.findIndex((c) => c.id === course.id);
     const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
@@ -286,9 +311,39 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
             <Button type="button" size="sm" onClick={() => setShowCourseForm(true)}>
               <Plus size={14} /> Registrar curso
             </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setShowSyncOrderForm((v) => !v)}>
+              <ArrowDownUp size={14} /> Orden desde Moodle
+            </Button>
           </>
         )}
+
+        <Badge variant="outline">{courses.length} curso{courses.length === 1 ? '' : 's'}</Badge>
       </div>
+
+      {showSyncOrderForm && (
+        <Card className="p-4 asis-form-card">
+          <div className="asis-form-grid">
+            <div>
+              <Label>ID del curso padre en Moodle</Label>
+              <Input
+                type="number"
+                value={parentCourseIdInput}
+                onChange={(e) => setParentCourseIdInput(e.target.value)}
+                placeholder="Ej. 123"
+              />
+            </div>
+            <div className="asis-form-actions">
+              <Button type="button" variant="outline" onClick={() => setShowSyncOrderForm(false)}>Cancelar</Button>
+              <Button type="button" disabled={!parentCourseIdInput || syncingOrder} onClick={handleSyncOrderFromMoodle}>
+                {syncingOrder ? 'Sincronizando…' : 'Sincronizar orden'}
+              </Button>
+            </div>
+          </div>
+          <p className="panel-description">
+            Lee las secciones de ese curso en Moodle y reordena los cursos registrados según el orden de sus módulos.
+          </p>
+        </Card>
+      )}
 
       {showItineraryForm && (
         <Card className="p-4 asis-form-card">
@@ -363,7 +418,8 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
           >
             {course.imageSourceUrl ? <CourseImage courseId={course.id} alt={course.fullname} /> : <div className="asis-course-image asis-course-image-placeholder" />}
             <h3 className="asis-course-title">{course.fullname}</h3>
-            <p className="asis-course-sub">{course.shortname}</p>
+            <p className="asis-course-sub">{course.shortname} · ID Moodle {course.moodleCourseId}</p>
+            {course.entityName && <p className="asis-course-sub">{course.entityName}</p>}
             <div className="asis-course-actions" onClick={(e) => e.stopPropagation()}>
               <Button size="sm" variant="outline" disabled={syncingId === course.id} onClick={() => handleSync(course)}>
                 <RefreshCw size={14} className={syncingId === course.id ? 'asis-spin' : ''} /> Sincronizar

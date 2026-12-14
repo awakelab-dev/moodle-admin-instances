@@ -364,6 +364,7 @@ export const getAttendanceCourses = (itineraryId) => request(buildPath('/attenda
 export const registerAttendanceCourse = (data) => request('/attendance/courses/register', { method: 'POST', body: JSON.stringify(data) });
 export const updateAttendanceCourseSettings = (id, data) => request(`/attendance/courses/${id}/settings`, { method: 'PUT', body: JSON.stringify(data) });
 export const reorderAttendanceCourses = (orderedCourseIds) => request('/attendance/courses/order', { method: 'PUT', body: JSON.stringify({ orderedCourseIds }) });
+export const syncAttendanceOrderFromMoodle = (data) => request('/attendance/courses/sync-order-from-moodle', { method: 'POST', body: JSON.stringify(data) });
 export const deleteAttendanceCourse = (id) => request(`/attendance/courses/${id}`, { method: 'DELETE' });
 
 export const getAttendanceMoodleGroups = (courseId) => request(`/attendance/courses/${courseId}/groups`, { cache: 'no-store' });

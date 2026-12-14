@@ -40,7 +40,7 @@ export class AttendanceReportsService {
     private defaults: AttendanceDefaultsService,
   ) {}
 
-  private async loadCourseAndResults(courseId: string, currentUser: PublicUser, groupId?: number) {
+  private async loadCourseAndResults(courseId: string, currentUser: PublicUser, groupId?: number, userQuery?: string) {
     const course = await this.access.getPlatformForCourse(courseId);
     await this.access.assertPlatformAllowed(currentUser, course.platformId);
 
@@ -59,12 +59,19 @@ export class AttendanceReportsService {
       results = results.filter((r) => r.groupName.toLowerCase().trim() === targetName);
     }
 
+    // Puerto de server.ts:1030/1427: búsqueda de alumno por substring, sin
+    // distinguir mayúsculas/acentos no se normaliza en el original tampoco.
+    if (userQuery) {
+      const q = userQuery.toLowerCase().trim();
+      results = results.filter((r) => r.fullname.toLowerCase().includes(q) || r.username.toLowerCase().includes(q));
+    }
+
     return { course, rules, ruleByGroupId, results };
   }
 
-  async weeklyPreview(courseId: string, currentUser: PublicUser, startDate: string, endDate: string, groupId?: number) {
+  async weeklyPreview(courseId: string, currentUser: PublicUser, startDate: string, endDate: string, groupId?: number, userQuery?: string) {
     const defaults = await this.defaults.get();
-    const { course, ruleByGroupId, results } = await this.loadCourseAndResults(courseId, currentUser, groupId);
+    const { course, ruleByGroupId, results } = await this.loadCourseAndResults(courseId, currentUser, groupId, userQuery);
 
     const diasSemana = this.buildWeekDays(startDate, endDate, ruleByGroupId);
 
@@ -111,9 +118,9 @@ export class AttendanceReportsService {
     });
   }
 
-  async weeklyExcel(courseId: string, currentUser: PublicUser, startDate: string, endDate: string, groupId?: number): Promise<{ buffer: Buffer; filename: string }> {
+  async weeklyExcel(courseId: string, currentUser: PublicUser, startDate: string, endDate: string, groupId?: number, userQuery?: string): Promise<{ buffer: Buffer; filename: string }> {
     const defaults = await this.defaults.get();
-    const { course, ruleByGroupId, results } = await this.loadCourseAndResults(courseId, currentUser, groupId);
+    const { course, ruleByGroupId, results } = await this.loadCourseAndResults(courseId, currentUser, groupId, userQuery);
     const diasSemana = this.buildWeekDays(startDate, endDate, ruleByGroupId);
     const haySabado = diasSemana.some((d) => d.diaNombre === 'Sábado');
 
@@ -264,9 +271,9 @@ export class AttendanceReportsService {
     return { buffer, filename: `Asistencia_${course.shortname}_${startDate}.xlsx` };
   }
 
-  async dailyPreview(courseId: string, currentUser: PublicUser, date: string, groupId?: number) {
+  async dailyPreview(courseId: string, currentUser: PublicUser, date: string, groupId?: number, userQuery?: string) {
     const defaults = await this.defaults.get();
-    const { course, ruleByGroupId, results } = await this.loadCourseAndResults(courseId, currentUser, groupId);
+    const { course, ruleByGroupId, results } = await this.loadCourseAndResults(courseId, currentUser, groupId, userQuery);
     const currentD = dateKeyToUtcNoon(date);
 
     return results.map((user) => {
@@ -331,8 +338,8 @@ export class AttendanceReportsService {
     });
   }
 
-  async dailyExcel(courseId: string, currentUser: PublicUser, date: string, groupId?: number): Promise<{ buffer: Buffer; filename: string }> {
-    const rows = await this.dailyPreview(courseId, currentUser, date, groupId);
+  async dailyExcel(courseId: string, currentUser: PublicUser, date: string, groupId?: number, userQuery?: string): Promise<{ buffer: Buffer; filename: string }> {
+    const rows = await this.dailyPreview(courseId, currentUser, date, groupId, userQuery);
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Reporte Diario');
     ws.columns = [
