@@ -1,16 +1,15 @@
 // Inscripción masiva: elegir curso origen (de la misma plataforma del curso
 // de asistencia), listar sus alumnos, seleccionar y matricular en el curso
 // destino (el propio `course`), con herencia de grupos y mensaje de
-// bienvenida opcionales.
+// bienvenida opcionales. Pensado para vivir como pestaña dentro de la vista
+// de detalle del curso (no como modal).
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
 import { getAttendanceMoodleCourses, getAttendanceEnrolledUsers, bulkEnrolAttendance } from '../../api';
-import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 
-export default function BulkEnrolModal({ course, onClose }) {
+export default function InscripcionTab({ course }) {
   const [moodleCourses, setMoodleCourses] = useState([]);
   const [sourceCourseId, setSourceCourseId] = useState('');
   const [users, setUsers] = useState([]);
@@ -21,7 +20,7 @@ export default function BulkEnrolModal({ course, onClose }) {
 
   useEffect(() => {
     getAttendanceMoodleCourses(course.platformId).then(setMoodleCourses).catch((err) => flash(err.message, 'error'));
-  }, []);
+  }, [course.id]);
 
   function flash(text, type = 'success') {
     setMsg({ text, type });
@@ -68,57 +67,50 @@ export default function BulkEnrolModal({ course, onClose }) {
   }
 
   return (
-    <div className="confirm-dialog-overlay" onClick={onClose}>
-      <Card className="asis-modal-card p-4" onClick={(e) => e.stopPropagation()}>
-        <div className="asis-modal-header">
-          <h3 className="card-title">Inscripción masiva — {course.fullname}</h3>
-          <Button type="button" size="sm" variant="outline" onClick={onClose}><X size={14} /></Button>
+    <div className="section-stack">
+      {msg && (
+        <Alert variant={msg.type === 'error' ? 'destructive' : 'default'}>
+          <AlertDescription>{msg.text}</AlertDescription>
+        </Alert>
+      )}
+
+      <div className="asis-form-grid">
+        <div>
+          <Select value={sourceCourseId} onValueChange={handleSelectSource}>
+            <SelectTrigger><SelectValue placeholder="Curso origen…" /></SelectTrigger>
+            <SelectContent>
+              {moodleCourses.map((c) => (
+                <SelectItem key={c.id} value={String(c.id)}>{c.shortname} — {c.fullname}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
+        <label className="asis-checkbox-label">
+          <input type="checkbox" checked={sendWelcome} onChange={(e) => setSendWelcome(e.target.checked)} />
+          Enviar mensaje de bienvenida
+        </label>
+      </div>
 
-        {msg && (
-          <Alert variant={msg.type === 'error' ? 'destructive' : 'default'}>
-            <AlertDescription>{msg.text}</AlertDescription>
-          </Alert>
-        )}
-
-        <div className="asis-form-grid">
-          <div>
-            <Select value={sourceCourseId} onValueChange={handleSelectSource}>
-              <SelectTrigger><SelectValue placeholder="Curso origen…" /></SelectTrigger>
-              <SelectContent>
-                {moodleCourses.map((c) => (
-                  <SelectItem key={c.id} value={String(c.id)}>{c.shortname} — {c.fullname}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <label className="asis-checkbox-label">
-            <input type="checkbox" checked={sendWelcome} onChange={(e) => setSendWelcome(e.target.checked)} />
-            Enviar mensaje de bienvenida
-          </label>
+      {loading ? (
+        <p className="empty">Cargando alumnos…</p>
+      ) : users.length > 0 ? (
+        <div className="asis-user-list">
+          {users.map((u) => (
+            <label key={u.id} className="asis-checkbox-label">
+              <input type="checkbox" checked={selected.has(u.id)} onChange={() => toggle(u.id)} />
+              {u.fullname} <span className="asis-user-email">{u.email}</span>
+            </label>
+          ))}
         </div>
+      ) : sourceCourseId ? (
+        <p className="empty">Este curso no tiene alumnos inscritos.</p>
+      ) : null}
 
-        {loading ? (
-          <p className="empty">Cargando alumnos…</p>
-        ) : users.length > 0 ? (
-          <div className="asis-user-list">
-            {users.map((u) => (
-              <label key={u.id} className="asis-checkbox-label">
-                <input type="checkbox" checked={selected.has(u.id)} onChange={() => toggle(u.id)} />
-                {u.fullname} <span className="asis-user-email">{u.email}</span>
-              </label>
-            ))}
-          </div>
-        ) : sourceCourseId ? (
-          <p className="empty">Este curso no tiene alumnos inscritos.</p>
-        ) : null}
-
-        <div className="asis-form-actions">
-          <Button type="button" disabled={selected.size === 0} onClick={handleSubmit}>
-            Inscribir {selected.size > 0 ? `(${selected.size})` : ''}
-          </Button>
-        </div>
-      </Card>
+      <div className="asis-form-actions">
+        <Button type="button" disabled={selected.size === 0} onClick={handleSubmit}>
+          Inscribir {selected.size > 0 ? `(${selected.size})` : ''}
+        </Button>
+      </div>
     </div>
   );
 }

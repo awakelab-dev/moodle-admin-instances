@@ -3,12 +3,15 @@
 // original reordenaba cursos por drag & drop con @dnd-kit; aquí se
 // simplifica a flechas subir/bajar para no añadir una dependencia nueva
 // solo para esto — si hace falta drag real más adelante, se puede añadir.
+// Las acciones por curso (grupos, informes, inscripción, reglas) ya no
+// abren modales: "Ver curso" navega a una vista de detalle con pestañas.
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, RefreshCw, Settings, Trash2, Users } from 'lucide-react';
+import { ArrowDown, ArrowUp, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import {
   getPlatforms,
   getAttendanceItineraries,
   createAttendanceItinerary,
+  updateAttendanceItinerary,
   deleteAttendanceItinerary,
   getAttendanceCourses,
   registerAttendanceCourse,
@@ -25,9 +28,6 @@ import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 import ConfirmDialog from '../ConfirmDialog';
-import GruposCalendarioModal from './GruposCalendarioModal';
-import BulkEnrolModal from './BulkEnrolModal';
-import ConditionalEnrolModal from './ConditionalEnrolModal';
 
 const EMPTY_ITINERARY_FORM = { name: '', platformId: '', entityName: '', cif: '' };
 const EMPTY_COURSE_FORM = { platformId: '', moodleCourseId: '', entityName: '', cif: '' };
@@ -67,7 +67,7 @@ async function getAttendanceImageProxyUrlBlob(courseId) {
   }
 }
 
-export default function ItinerariosCursosPage({ userRole, onOpenReports }) {
+export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
   const isAdmin = userRole === 'admin';
 
   const [platforms, setPlatforms] = useState([]);
@@ -78,6 +78,7 @@ export default function ItinerariosCursosPage({ userRole, onOpenReports }) {
   const [msg, setMsg] = useState(null);
 
   const [showItineraryForm, setShowItineraryForm] = useState(false);
+  const [editingItineraryId, setEditingItineraryId] = useState(null);
   const [itineraryForm, setItineraryForm] = useState(EMPTY_ITINERARY_FORM);
   const [deleteItineraryTarget, setDeleteItineraryTarget] = useState(null);
 
@@ -85,10 +86,6 @@ export default function ItinerariosCursosPage({ userRole, onOpenReports }) {
   const [courseForm, setCourseForm] = useState(EMPTY_COURSE_FORM);
   const [deleteCourseTarget, setDeleteCourseTarget] = useState(null);
   const [syncingId, setSyncingId] = useState(null);
-
-  const [groupRulesCourse, setGroupRulesCourse] = useState(null);
-  const [bulkEnrolCourse, setBulkEnrolCourse] = useState(null);
-  const [conditionalCourse, setConditionalCourse] = useState(null);
 
   useEffect(() => {
     load();
@@ -125,13 +122,36 @@ export default function ItinerariosCursosPage({ userRole, onOpenReports }) {
     }
   }
 
-  async function handleCreateItinerary(e) {
+  function openNewItineraryForm() {
+    setEditingItineraryId(null);
+    setItineraryForm(EMPTY_ITINERARY_FORM);
+    setShowItineraryForm(true);
+  }
+
+  function openEditItineraryForm(itinerary) {
+    setEditingItineraryId(itinerary.id);
+    setItineraryForm({
+      name: itinerary.name || '',
+      platformId: itinerary.platformId || '',
+      entityName: itinerary.entityName || '',
+      cif: itinerary.cif || '',
+    });
+    setShowItineraryForm(true);
+  }
+
+  async function handleSubmitItinerary(e) {
     e.preventDefault();
     try {
-      await createAttendanceItinerary(itineraryForm);
+      if (editingItineraryId) {
+        await updateAttendanceItinerary(editingItineraryId, itineraryForm);
+        flash('Itinerario actualizado');
+      } else {
+        await createAttendanceItinerary(itineraryForm);
+        flash('Itinerario creado');
+      }
       setShowItineraryForm(false);
+      setEditingItineraryId(null);
       setItineraryForm(EMPTY_ITINERARY_FORM);
-      flash('Itinerario creado');
       load();
     } catch (err) {
       flash(err.message, 'error');
@@ -240,18 +260,28 @@ export default function ItinerariosCursosPage({ userRole, onOpenReports }) {
 
         {isAdmin && (
           <>
-            <Button type="button" size="sm" variant="outline" onClick={() => setShowItineraryForm(true)}>
+            <Button type="button" size="sm" variant="outline" onClick={openNewItineraryForm}>
               <Plus size={14} /> Nuevo itinerario
             </Button>
             {selectedItineraryId && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setDeleteItineraryTarget(itineraries.find((i) => i.id === selectedItineraryId))}
-              >
-                <Trash2 size={14} /> Borrar itinerario
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openEditItineraryForm(itineraries.find((i) => i.id === selectedItineraryId))}
+                >
+                  <Pencil size={14} /> Editar itinerario
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDeleteItineraryTarget(itineraries.find((i) => i.id === selectedItineraryId))}
+                >
+                  <Trash2 size={14} /> Borrar itinerario
+                </Button>
+              </>
             )}
             <Button type="button" size="sm" onClick={() => setShowCourseForm(true)}>
               <Plus size={14} /> Registrar curso
@@ -262,7 +292,7 @@ export default function ItinerariosCursosPage({ userRole, onOpenReports }) {
 
       {showItineraryForm && (
         <Card className="p-4 asis-form-card">
-          <form onSubmit={handleCreateItinerary} className="asis-form-grid">
+          <form onSubmit={handleSubmitItinerary} className="asis-form-grid">
             <div>
               <Label>Nombre</Label>
               <Input required value={itineraryForm.name} onChange={(e) => setItineraryForm({ ...itineraryForm, name: e.target.value })} />
@@ -285,8 +315,8 @@ export default function ItinerariosCursosPage({ userRole, onOpenReports }) {
               <Input value={itineraryForm.cif} onChange={(e) => setItineraryForm({ ...itineraryForm, cif: e.target.value })} />
             </div>
             <div className="asis-form-actions">
-              <Button type="button" variant="outline" onClick={() => setShowItineraryForm(false)}>Cancelar</Button>
-              <Button type="submit">Crear</Button>
+              <Button type="button" variant="outline" onClick={() => { setShowItineraryForm(false); setEditingItineraryId(null); }}>Cancelar</Button>
+              <Button type="submit">{editingItineraryId ? 'Guardar cambios' : 'Crear'}</Button>
             </div>
           </form>
         </Card>
@@ -326,25 +356,20 @@ export default function ItinerariosCursosPage({ userRole, onOpenReports }) {
 
       <div className="asis-course-grid">
         {courses.map((course, idx) => (
-          <Card key={course.id} className="asis-course-card p-3">
+          <Card
+            key={course.id}
+            className="asis-course-card asis-course-card-clickable p-3"
+            onClick={() => onOpenCourse?.(course)}
+          >
             {course.imageSourceUrl ? <CourseImage courseId={course.id} alt={course.fullname} /> : <div className="asis-course-image asis-course-image-placeholder" />}
             <h3 className="asis-course-title">{course.fullname}</h3>
             <p className="asis-course-sub">{course.shortname}</p>
-            <div className="asis-course-actions">
+            <div className="asis-course-actions" onClick={(e) => e.stopPropagation()}>
               <Button size="sm" variant="outline" disabled={syncingId === course.id} onClick={() => handleSync(course)}>
                 <RefreshCw size={14} className={syncingId === course.id ? 'asis-spin' : ''} /> Sincronizar
               </Button>
-              <Button size="sm" variant="outline" onClick={() => setGroupRulesCourse(course)}>
-                <Settings size={14} /> Grupos
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => onOpenReports?.(course)}>
-                Informes
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setBulkEnrolCourse(course)}>
-                <Users size={14} /> Inscribir
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setConditionalCourse(course)}>
-                Reglas condicionales
+              <Button size="sm" onClick={() => onOpenCourse?.(course)}>
+                Ver curso
               </Button>
               {isAdmin && (
                 <>
@@ -379,16 +404,6 @@ export default function ItinerariosCursosPage({ userRole, onOpenReports }) {
         onConfirm={handleDeleteCourse}
         onCancel={() => setDeleteCourseTarget(null)}
       />
-
-      {groupRulesCourse && (
-        <GruposCalendarioModal course={groupRulesCourse} onClose={() => setGroupRulesCourse(null)} />
-      )}
-      {bulkEnrolCourse && (
-        <BulkEnrolModal course={bulkEnrolCourse} onClose={() => setBulkEnrolCourse(null)} />
-      )}
-      {conditionalCourse && (
-        <ConditionalEnrolModal course={conditionalCourse} onClose={() => setConditionalCourse(null)} />
-      )}
     </div>
   );
 }

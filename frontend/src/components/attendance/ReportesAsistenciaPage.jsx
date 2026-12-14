@@ -27,10 +27,14 @@ function fridayOf(mondayStr) {
   return d.toISOString().slice(0, 10);
 }
 
-export default function ReportesAsistenciaPage({ initialCourse }) {
+export default function ReportesAsistenciaPage({ initialCourse, embedded = false }) {
   const [courses, setCourses] = useState([]);
   const [courseId, setCourseId] = useState(initialCourse?.id || '');
   const [tab, setTab] = useState('weekly');
+
+  useEffect(() => {
+    if (embedded && initialCourse?.id) setCourseId(initialCourse.id);
+  }, [embedded, initialCourse?.id]);
 
   const today = new Date().toISOString().slice(0, 10);
   const [startDate, setStartDate] = useState(mondayOf(today));
@@ -43,8 +47,9 @@ export default function ReportesAsistenciaPage({ initialCourse }) {
   const [msg, setMsg] = useState(null);
 
   useEffect(() => {
+    if (embedded) return;
     getAttendanceCourses().then(setCourses).catch((err) => flash(err.message, 'error'));
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     if (courseId) loadPreview();
@@ -85,13 +90,15 @@ export default function ReportesAsistenciaPage({ initialCourse }) {
 
   return (
     <div className="section-stack">
-      <div className="config-header">
-        <div>
-          <p className="eyebrow">Control Asistencia</p>
-          <h2 className="card-title section-title">Informes de Asistencia</h2>
-          <p className="panel-description">Vista previa y exportación a Excel, semanal o diaria.</p>
+      {!embedded && (
+        <div className="config-header">
+          <div>
+            <p className="eyebrow">Control Asistencia</p>
+            <h2 className="card-title section-title">Informes de Asistencia</h2>
+            <p className="panel-description">Vista previa y exportación a Excel, semanal o diaria.</p>
+          </div>
         </div>
-      </div>
+      )}
 
       {msg && (
         <Alert variant={msg.type === 'error' ? 'destructive' : 'default'}>
@@ -99,14 +106,16 @@ export default function ReportesAsistenciaPage({ initialCourse }) {
         </Alert>
       )}
 
-      <div className="asis-toolbar">
-        <Select value={courseId} onValueChange={setCourseId}>
-          <SelectTrigger className="w-80"><SelectValue placeholder="Selecciona un curso…" /></SelectTrigger>
-          <SelectContent>
-            {courses.map((c) => <SelectItem key={c.id} value={c.id}>{c.fullname}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
+      {!embedded && (
+        <div className="asis-toolbar">
+          <Select value={courseId} onValueChange={setCourseId}>
+            <SelectTrigger className="w-80"><SelectValue placeholder="Selecciona un curso…" /></SelectTrigger>
+            <SelectContent>
+              {courses.map((c) => <SelectItem key={c.id} value={c.id}>{c.fullname}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>

@@ -35,6 +35,7 @@ const PlansPage = lazy(() => import('./components/PlansPage'));
 const AccountPage = lazy(() => import('./components/AccountPage'));
 const ItinerariosCursosPage = lazy(() => import('./components/attendance/ItinerariosCursosPage'));
 const ReportesAsistenciaPage = lazy(() => import('./components/attendance/ReportesAsistenciaPage'));
+const CursoDetallePage = lazy(() => import('./components/attendance/CursoDetallePage'));
 const ROLE_LABELS = {
   admin: 'Acceso total',
   limited: 'Sin sincronización',
@@ -291,10 +292,17 @@ export default function App() {
     'asistencia-cursos': (
       <ItinerariosCursosPage
         userRole={currentUserRole}
-        onOpenReports={(course) => {
+        onOpenCourse={(course) => {
           setSelectedAttendanceCourse(course);
-          setView('asistencia-reportes');
+          setView('asistencia-curso-detalle');
         }}
+      />
+    ),
+    'asistencia-curso-detalle': (
+      <CursoDetallePage
+        course={selectedAttendanceCourse}
+        userRole={currentUserRole}
+        onBack={() => setView('asistencia-cursos')}
       />
     ),
     'asistencia-reportes': <ReportesAsistenciaPage initialCourse={selectedAttendanceCourse} />,
@@ -472,7 +480,7 @@ export default function App() {
                 <div className="sidebar-nav-group">
                   <button
                     type="button"
-                    className={`sidebar-nav-item ${resolvedView === 'asistencia-cursos' ? 'active' : ''}`}
+                    className={`sidebar-nav-item ${resolvedView === 'asistencia-cursos' || resolvedView === 'asistencia-curso-detalle' ? 'active' : ''}`}
                     onClick={() => setView('asistencia-cursos')}
                   >
                     <CalendarCheck size={16} />

@@ -2707,3 +2707,26 @@ input:focus-visible {
   color: var(--color-text-secondary);
   font-size: 0.75rem;
 }
+
+.asis-icon-ok {
+  color: var(--color-accent);
+}
+
+.asis-icon-fail {
+  color: var(--color-danger);
+}
+
+.asis-course-card-clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.asis-course-card-clickable:hover {
+  border-color: var(--color-accent);
+}
+
+.asis-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
