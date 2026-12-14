@@ -45,8 +45,13 @@ sí tenga clase ese día), hay que:
 
 ### Diagnóstico de permisos (`GET /attendance/courses/:courseId/diagnostics`)
 
-Prueba 11 funciones de Web Service contra el token de la plataforma (el de
-asistencia si existe, si no el normal de sincronización):
+Prueba 14 funciones de Web Service contra el token de la plataforma (el de
+asistencia si existe, si no el normal de sincronización). Requiere un curso ya
+registrado (igual que el original, que tampoco permitía diagnosticar sin un
+curso asociado: `allowGlobalFallback: false` en `getMoodleAccessConfig`).
+
+Las 10 primeras son puerto literal de las que ya probaba el original
+(`server.ts:3081-3146`):
 
 1. `core_enrol_get_enrolled_users`
 2. `enrol_manual_enrol_users`
@@ -59,10 +64,20 @@ asistencia si existe, si no el normal de sincronización):
 9. `core_group_create_groups`
 10. `core_group_add_group_members`
 
-Las 10 de arriba son un puerto literal de las que ya probaba el original
-(`server.ts:3081-3146`). Se añadió una función 11, que el original no tenía:
+Se añadieron 4 funciones más, que el original no probaba en su diagnóstico
+(aunque sí las usaba en otros endpoints, y ahí fallaba si faltaban — probarlas
+aquí detecta el problema antes de intentar registrar un curso o sincronizar):
 
-11. `local_wsgetlog_get_logs` — confirma si el plugin `local_wsgetlog` está
+11. `core_course_get_courses_by_field` — la usa `registerCourse` para traer
+    `overviewfiles` (Plan A de imagen del curso); si el token no la tiene, cae
+    a `core_course_get_courses` (ver limitación más abajo).
+12. `core_course_get_contents` — la usa `registerCourse` (Plan C de imagen,
+    banner embebido) y `sync-order-from-moodle`.
+13. `core_reportbuilder_retrieve_report` — fuente de datos de acceso cuando la
+    plataforma no tiene instalado `local_wsgetlog` (usa
+    `Platform.attendanceReportBuilderId` si está configurado, o `reportid: 0`
+    si no, solo para comprobar que la función responde).
+14. `local_wsgetlog_get_logs` — confirma si el plugin `local_wsgetlog` está
     instalado/habilitado para ese token, antes de depender de él en la
     sincronización (`attendance-sync.service.ts`).
 
@@ -71,5 +86,5 @@ lanzó excepción o no: `invalidparameter`/`missingparam` e
 `invalidrecord`/`dml_missing_record_exception` cuentan como "función accesible"
 (el fallo es solo por los datos de prueba vacíos/inexistentes, a propósito);
 `accessexception`/`nopermissions` y cualquier otro código cuentan como fallo
-real. El resultado global (`ok`, `summary`) se calcula a partir de esas 11
+real. El resultado global (`ok`, `summary`) se calcula a partir de esas 14
 clasificaciones, no está fijado a `true`.

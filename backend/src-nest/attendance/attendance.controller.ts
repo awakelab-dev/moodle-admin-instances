@@ -383,8 +383,13 @@ export class AttendanceController {
     results['enrol_courseapproval_delete_instance'] = await probe('enrol_courseapproval_delete_instance', 'enrol_courseapproval_delete_instance', {});
     results['core_group_create_groups'] = await probe('core_group_create_groups', 'core_group_create_groups', {});
     results['core_group_add_group_members'] = await probe('core_group_add_group_members', 'core_group_add_group_members', {});
-    // Función propia de este puerto (no existe en el original): confirma si
-    // el plugin local_wsgetlog está instalado, antes de depender de él en sync.
+    // Funciones propias de este puerto (no estaban en el diagnóstico del
+    // original, pero sí las usa el módulo): el original solo las llamaba
+    // directamente en registerCourse/sync y fallaba ahí si faltaban. Probarlas
+    // aquí permite detectar el problema antes de intentar registrar un curso.
+    results['core_course_get_courses_by_field'] = await probe('core_course_get_courses_by_field', 'core_course_get_courses_by_field', { field: 'id', value: course.moodleCourseId });
+    results['core_course_get_contents'] = await probe('core_course_get_contents', 'core_course_get_contents', { courseid: course.moodleCourseId });
+    results['core_reportbuilder_retrieve_report'] = await probe('core_reportbuilder_retrieve_report', 'core_reportbuilder_retrieve_report', { reportid: course.platform.attendanceReportBuilderId ?? 0, perpage: 1 });
     results['local_wsgetlog_get_logs'] = await probe('local_wsgetlog_get_logs', 'local_wsgetlog_get_logs', { courseid: course.moodleCourseId, since: 0, until: 0, userid: 0, limit: 1 });
 
     const entries = Object.entries(results);
