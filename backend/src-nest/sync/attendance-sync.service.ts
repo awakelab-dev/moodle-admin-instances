@@ -101,7 +101,13 @@ export class AttendanceSyncService {
       }
 
       for (let n = 0; n < MAX_PAGES; n++) {
-        const sessions: any[] = Array.isArray(page?.sessions) ? page.sessions : [];
+        // Una respuesta sin la forma esperada NO es "0 sesiones": el
+        // 2026-12-14, recien instalado el plugin, 4 plataformas devolvieron
+        // algo vacio sin excepcion y se dieron por sincronizadas sin datos.
+        if (!page || typeof page !== 'object' || !Array.isArray(page.sessions)) {
+          throw new Error(`Respuesta inesperada del web service de asistencia: ${JSON.stringify(page)?.slice(0, 200)}`);
+        }
+        const sessions: any[] = page.sessions;
         if (sessions.length) {
           const added = await this.savePage(platform.id, sessions);
           sessionsAdded += added.sessions;
