@@ -1,0 +1,82 @@
+# API para sistemas (`/api/v1`)
+
+Lectura, para otros sistemas (el primero es ÁTICA), de todo lo que Moodle Insights sabe de cada plataforma Moodle.
+Contrato completo en `GET /api/v1/openapi.json` (`backend/src-nest/external-api/openapi.ts`).
+
+- **Solo lectura**, con **clave de cliente** (`Authorization: Bearer mik_<prefijo>_<secreto>`), nunca con la sesión de
+  un usuario de la web.
+- La forma sigue el contrato que ÁTICA ya tenía escrito y simulado (`apps/api/src/integration/moodle-insights/` y
+  `apps/simulators/src/moodle-insights/` en `awakelab-dev/atica`) y añade **todos los demás campos** que guarda Insights
+  (decisión de 2026-12-15: ÁTICA recibe todo).
+- Errores en RFC 9457 (`application/problem+json`): 401 clave que falta o no vale, 403 clave sin permiso para ese
+  recurso, 404 plataforma que no existe o que la clave no ve, 503 plataforma desactivada, 400 parámetros.
+
+## Recursos
+
+| Ruta | Qué | Incremental |
+|---|---|---|
+| `GET /platforms` | Plataformas que ve la clave, con `code` y `lastSyncedAt` | — |
+| `GET /platforms/{code}/courses` | Cursos, con `idnumber`, fechas, categoría, notas medias y almacenamiento | `changedSince` |
+| `GET /platforms/{code}/enrollments` | Matrícula de cada usuario en cada curso: identidad, roles, accesos, actividades, notas, foros | `changedSince` |
+| `GET /platforms/{code}/zoom-sessions` | Sesiones de Zoom celebradas | `changedSince` |
+| `GET /platforms/{code}/zoom-participants` | Tramos de conexión a cada sesión de Zoom | `changedSince` (de su sesión) |
+| `GET /platforms/{code}/activity-completions` | Fase B: de momento siempre vacía | — |
+| `GET /platforms/{code}/daily-activity` | Fase C: de momento siempre vacía | — |
+
+Páginas `{ data, nextCursor }` (`limit` 1–500, 100 por defecto; seguir `cursor` hasta `nextCursor = null`). Todas
+admiten `courseId`.
+
+**`changedSince`:** la sincronización nocturna reescribe cursos y matrículas enteros, pero su `changedAt` solo avanza
+cuando cambia algo de lo que publica la fila (se guarda una huella, `row_hash`). Una matrícula que desaparece de Moodle
+no se anuncia: se nota al leer todo otra vez (reconciliación).
+
+**`code` de la plataforma:** columna `platforms.code`, corta (`^[a-z0-9][a-z0-9_-]{0,31}$`) y estable: se saca del slug
+al crearla y no cambia aunque se renombre la plataforma.
+
+## Claves
+
+Se gestionan en el servidor (la clave se ve una sola vez y va a un fichero 600, no a la pantalla):
+
+```sh
+cd /projects/moodle-admin-instances/backend
+set -a; . ./.env; set +a          # para EXTERNAL_API_ANONYMIZATION_SECRET
+node dist/external-api/cli.js list
+node dist/external-api/cli.js create --name "ÁTICA QA" --anonymize --out /root/atica-qa.key
+node dist/external-api/cli.js create --name "ÁTICA" --out /root/atica.key
+node dist/external-api/cli.js revoke --name "ÁTICA QA"
+```
+
+Opciones de `create`: `--scopes courses,enrollments` (por defecto `*`, todo), `--platforms code1,code2` (por defecto
+todas), `--anonymize`.
+
+## Anonimización (ISO 27001: sin datos reales en QA)
+
+Una clave creada con `--anonymize` recibe **exactamente la misma forma, los mismos ids de Moodle y los mismos
+volúmenes**, con cada dato personal sustituido por uno ficticio. Es la clave para los entornos de QA: el dato real
+nunca sale de Insights hacia ellos.
+
+Los campos personales van marcados `x-personal` en el OpenAPI, con los mismos tipos que ÁTICA usa en `@personal`:
+
+| Campo | Tipo | Sustitución |
+|---|---|---|
+| `firstname` | identifier | Nombre de pila ficticio de una lista |
+| `lastname` | identifier | Dos apellidos ficticios |
+| `username` | identifier | `u` + 12 hex |
+| `userIdnumber` | identifier | Si tiene forma de DNI/NIE: otro DNI con su letra correcta; si no, `ID` + 12 hex |
+| `email` | contact | `anon.<16 hex>@example.com` (dominio reservado: nunca llega a nadie) |
+| Zoom `name` | identifier | Nombre y apellido ficticios |
+| Zoom `zoomUserId` | identifier | 24 hex |
+| `gradeItems[].feedback` | sensitive | `[anonimizado]` (texto libre: puede contener cualquier cosa) |
+
+**Determinista:** cada sustituto es `HMAC-SHA256(secreto, tipo + "\0" + valor normalizado)` (normalizado = recortado,
+en minúsculas, sin tildes y con los espacios juntados). El mismo valor real da siempre el mismo ficticio, así que los
+cruces siguen funcionando (el correo de un alumno en Zoom y en su matrícula coinciden) y una lectura incremental no ve
+cambios que no hubo. Sin el secreto no se puede volver atrás.
+
+El secreto es `EXTERNAL_API_ANONYMIZATION_SECRET` en `backend/.env` (mínimo 32 caracteres; sin él, una clave
+anonimizada recibe 503 en vez de datos reales). **Si otro sistema tiene que seudonimizar sus propios datos para que
+crucen con estos** (p. ej. ÁTICA con lo que le llega de Salesforce), necesita este algoritmo (`anonymizer.ts`) y el
+mismo secreto. Cambiar el secreto cambia todos los valores ficticios.
+
+Fuera de alcance de la seudonimización: nombres de cursos, actividades y temas de Zoom (no son de personas, aunque a
+veces lleven el nombre de un docente) y los ids de Moodle.

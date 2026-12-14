@@ -34,6 +34,10 @@ model Platform {
   id            String   @id @default(uuid())
   name          String
   slug          String   @unique
+  // Codigo corto y estable de la plataforma para la API para sistemas
+  // (/api/v1, ver external-api/): ^[a-z0-9][a-z0-9_-]{0,31}$. Sale del slug
+  // al crearla (recortado a 32) y no cambia aunque cambie el nombre.
+  code          String   @unique
   url           String
   token         String
   monthlyCharge Decimal? @map("monthly_charge") @db.Decimal(12, 2)
@@ -423,6 +427,8 @@ model Course {
   averageGradePercent Float? @map("average_grade_percent")
   startDate Int? @map("start_date")
   endDate   Int? @map("end_date")
+  // Campo "Numero ID del curso" de Moodle ('' si no tiene).
+  idnumber  String @default("")
 
   sizeBytes           BigInt @default(0) @map("size_bytes")
   backupSizeBytes     BigInt @default(0) @map("backup_size_bytes")
@@ -439,12 +445,19 @@ model Course {
   storageBreakdown         Json @default("[]") @map("storage_breakdown")
   detailedStorageBreakdown Json @default("[]") @map("detailed_storage_breakdown")
 
+  // Para la lectura incremental de la API para sistemas (?changedSince=):
+  // la sync reescribe el curso cada noche, asi que changedAt solo avanza
+  // cuando cambia la huella (rowHash) de lo que se publica.
+  rowHash   String?  @map("row_hash")
+  changedAt DateTime @default(now()) @map("changed_at")
+
   syncedAt  DateTime @default(now()) @map("synced_at")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([platformId, courseId], name: "platform_course_unique")
   @@index([categoryId])
+  @@index([platformId, changedAt])
   @@map("courses")
 }
 
@@ -458,6 +471,9 @@ model MoodleUser {
   username       String
   fullname       String @default("")
   email          String @default("")
+  // Campo "Numero de ID" del usuario en Moodle ('' si no tiene o si el token
+  // no tiene permiso para verlo).
+  idnumber       String @default("")
   totalSizeBytes BigInt @default(0) @map("total_size_bytes")
   averageGradePercent Float? @map("average_grade_percent")
 
@@ -487,6 +503,7 @@ model CourseEnrollment {
   lastname  String @default("")
   username  String @default("")
   email     String @default("")
+  userIdnumber String @default("") @map("user_idnumber")
   roles             String[] @default([])
   activeEnrollment  Boolean?          @map("active_enrollment")
   firstAccess       Int?              @map("first_access")
@@ -502,11 +519,17 @@ model CourseEnrollment {
   courseScoreOutOf10    String?       @map("course_score_out_of_10")
   gradeItems            Json?         @map("grade_items")
 
+  // Igual que en Course: changedAt solo avanza si cambia la huella de la
+  // fila (la sync de Cursos y Alumnos borra y recrea el snapshot entero).
+  rowHash   String?  @map("row_hash")
+  changedAt DateTime @default(now()) @map("changed_at")
+
   syncedAt DateTime @default(now()) @map("synced_at")
 
   @@unique([platformId, courseId, userId], name: "platform_course_user_unique")
   @@index([platformId, courseId])
   @@index([platformId, userId])
+  @@index([platformId, changedAt])
   @@map("course_enrollments")
 }
 
@@ -593,4 +616,27 @@ model ScormPackage {
   createdAt           DateTime @default(now()) @map("created_at")
 
   @@map("scorm_packages")
+}
+
+// Sistema externo que lee la API para sistemas (/api/v1, ver external-api/),
+// p. ej. ATICA. La clave se muestra una sola vez al crearla: aqui solo queda
+// su prefijo publico (para encontrarla) y el SHA-256 del secreto (aleatorio
+// de 256 bits, asi que no hace falta bcrypt).
+// - scopes: recursos que puede leer ('*' = todos).
+// - platformIds: [] = todas las plataformas.
+// - anonymize: los datos personales salen seudonimizados (entornos de QA,
+//   ISO 27001), con la misma forma y los mismos ids de Moodle.
+model ApiClient {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  keyPrefix   String    @unique @map("key_prefix")
+  keyHash     String    @map("key_hash")
+  scopes      String[]  @default([])
+  platformIds String[]  @default([]) @map("platform_ids")
+  anonymize   Boolean   @default(false)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  lastUsedAt  DateTime? @map("last_used_at")
+  revokedAt   DateTime? @map("revoked_at")
+
+  @@map("api_clients")
 }

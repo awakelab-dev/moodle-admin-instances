@@ -1,0 +1,325 @@
+import { Injectable } from '@nestjs/common';
+import type { ApiClient, Platform } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { Anonymizer, anonymizerFromEnv } from './anonymizer';
+import { ProblemException } from './problem';
+
+/**
+ * API para sistemas (/api/v1): lo que Insights sabe de cada Moodle, para otros
+ * sistemas (ÁTICA). Contrato: el que ÁTICA ya tiene escrito y simulado
+ * (apps/api/src/integration/moodle-insights/contract.ts en awakelab-dev/atica)
+ * más TODOS los demás campos que guarda Insights (decisión de 2026-12-15:
+ * ÁTICA recibe todo; un cliente con `anonymize` los recibe seudonimizados).
+ *
+ * - Páginas `{ data, nextCursor }`; cursor opaco; `limit` 1–500 (100 por
+ *   defecto). Orden estable por el id interno de la fila.
+ * - `changedSince` (ISO 8601): solo filas cuyo `changedAt` es posterior.
+ * - Ids de Moodle tal cual (solo valen dentro de su plataforma: cada fila
+ *   lleva `platform` = código de la plataforma).
+ * - Fechas: instantes en ISO 8601 UTC; días (`startDate`...) como AAAA-MM-DD
+ *   en hora de Madrid, más el instante en bruto (`startAt`).
+ */
+
+const DEFAULT_LIMIT = 100;
+const MAX_LIMIT = 500;
+const MADRID_DAY = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Madrid',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export interface PageQuery {
+  changedSince?: string;
+  courseId?: string;
+  cursor?: string;
+  limit?: string;
+}
+
+interface ParsedQuery {
+  changedSince: Date | null;
+  courseId: number | null;
+  afterId: string | null;
+  limit: number;
+}
+
+/** Segundos Unix de Moodle → ISO (null si 0/vacío). */
+const isoFromUnix = (s: number | null | undefined) => (s ? new Date(s * 1000).toISOString() : null);
+/** Segundos Unix de Moodle → AAAA-MM-DD en Madrid. */
+const dayFromUnix = (s: number | null | undefined) => (s ? MADRID_DAY.format(new Date(s * 1000)) : null);
+const num = (v: bigint | number | null | undefined) => (v === null || v === undefined ? null : Number(v));
+
+function parseQuery(q: PageQuery): ParsedQuery {
+  let changedSince: Date | null = null;
+  if (q.changedSince) {
+    changedSince = new Date(q.changedSince);
+    if (Number.isNaN(changedSince.getTime())) {
+      throw new ProblemException(400, 'Bad Request', 'changedSince must be an ISO 8601 instant.');
+    }
+  }
+  let courseId: number | null = null;
+  if (q.courseId) {
+    courseId = Number(q.courseId);
+    if (!Number.isInteger(courseId) || courseId < 0) throw new ProblemException(400, 'Bad Request', 'Invalid courseId.');
+  }
+  const limit = q.limit ? Number(q.limit) : DEFAULT_LIMIT;
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
+    throw new ProblemException(400, 'Bad Request', `limit must be an integer between 1 and ${MAX_LIMIT}.`);
+  }
+  let afterId: string | null = null;
+  if (q.cursor) {
+    try {
+      const decoded = JSON.parse(Buffer.from(q.cursor, 'base64url').toString('utf8'));
+      if (typeof decoded?.after !== 'string' || !decoded.after) throw new Error();
+      afterId = decoded.after;
+    } catch {
+      throw new ProblemException(400, 'Bad Request', 'Invalid cursor.');
+    }
+  }
+  return { changedSince, courseId, afterId, limit };
+}
+
+/** Recorta a `limit` filas y calcula el cursor de la siguiente página (se pidió limit + 1). */
+function toPage<T extends { id: string }, R>(rows: T[], limit: number, map: (row: T) => R) {
+  const more = rows.length > limit;
+  const slice = more ? rows.slice(0, limit) : rows;
+  const nextCursor = more
+    ? Buffer.from(JSON.stringify({ after: slice[slice.length - 1].id })).toString('base64url')
+    : null;
+  return { data: slice.map(map), nextCursor };
+}
+
+@Injectable()
+export class ExternalApiService {
+  constructor(private prisma: PrismaService) {}
+
+  private anonymizer(client: ApiClient): Anonymizer | null {
+    if (!client.anonymize) return null;
+    try {
+      return anonymizerFromEnv();
+    } catch (err: any) {
+      console.error(`[external-api] ${err.message}`);
+      throw new ProblemException(503, 'Service Unavailable', 'Anonymized access is not configured on this server.');
+    }
+  }
+
+  private allowedPlatform(client: ApiClient, platform: Pick<Platform, 'id'>) {
+    return client.platformIds.length === 0 || client.platformIds.includes(platform.id);
+  }
+
+  /** Plataforma por código: 404 si no existe o el cliente no la ve; 503 si está desactivada. */
+  private async platform(client: ApiClient, code: string): Promise<Platform> {
+    const platform = await this.prisma.platform.findUnique({ where: { code } });
+    if (!platform || !this.allowedPlatform(client, platform)) {
+      throw new ProblemException(404, 'Not Found', `Unknown platform: ${code}`);
+    }
+    if (!platform.isActive) {
+      throw new ProblemException(503, 'Service Unavailable', `Platform ${code} is deactivated in Insights.`);
+    }
+    return platform;
+  }
+
+  async platforms(client: ApiClient) {
+    const rows = await this.prisma.platform.findMany({ orderBy: { code: 'asc' } });
+    return {
+      data: rows
+        .filter((p) => this.allowedPlatform(client, p))
+        .map((p) => ({
+          code: p.code,
+          status: p.isActive ? 'available' : 'unavailable',
+          lastSyncedAt: p.lastSyncedAt?.toISOString() ?? null,
+          name: p.name,
+          url: p.url,
+          slug: p.slug,
+          provider: p.provider,
+          clientName: p.clientName,
+          cif: p.cif,
+          hostingPlanKey: p.hostingPlanKey,
+          coursesLastSyncedAt: p.coursesLastSyncedAt?.toISOString() ?? null,
+          attendance: {
+            status: p.attendanceStatus,
+            lastSyncedAt: p.attendanceSyncedAt?.toISOString() ?? null,
+          },
+        })),
+    };
+  }
+
+  async courses(client: ApiClient, code: string, query: PageQuery) {
+    const platform = await this.platform(client, code);
+    const q = parseQuery(query);
+    const rows = await this.prisma.course.findMany({
+      where: {
+        platformId: platform.id,
+        ...(q.courseId !== null ? { courseId: q.courseId } : {}),
+        ...(q.changedSince ? { changedAt: { gt: q.changedSince } } : {}),
+        ...(q.afterId ? { id: { gt: q.afterId } } : {}),
+      },
+      orderBy: { id: 'asc' },
+      take: q.limit + 1,
+    });
+    return toPage(rows, q.limit, (c) => ({
+      platform: platform.code,
+      courseId: c.courseId,
+      idnumber: c.idnumber || null,
+      startDate: dayFromUnix(c.startDate),
+      endDate: dayFromUnix(c.endDate),
+      changedAt: c.changedAt.toISOString(),
+      startAt: isoFromUnix(c.startDate),
+      endAt: isoFromUnix(c.endDate),
+      name: c.courseName,
+      shortname: c.shortname,
+      categoryId: c.categoryId,
+      categoryName: c.categoryName,
+      visible: c.visible,
+      averageGradePercent: c.averageGradePercent,
+      storage: {
+        contentBytes: num(c.sizeBytes),
+        backupBytes: num(c.backupSizeBytes),
+        assignmentBytes: num(c.assignmentSizeBytes),
+        forumBytes: num(c.forumSizeBytes),
+        breakdown: c.storageBreakdown,
+        detailed: c.detailedCalculatedAt
+          ? {
+              calculatedAt: c.detailedCalculatedAt.toISOString(),
+              contentBytes: num(c.detailedSizeBytes),
+              backupBytes: num(c.detailedBackupSizeBytes),
+              assignmentBytes: num(c.detailedAssignmentSizeBytes),
+              forumBytes: num(c.detailedForumSizeBytes),
+              totalBytes: num(c.detailedTotalBytes),
+              breakdown: c.detailedStorageBreakdown,
+            }
+          : null,
+      },
+      syncedAt: c.syncedAt.toISOString(),
+    }));
+  }
+
+  async enrollments(client: ApiClient, code: string, query: PageQuery) {
+    const platform = await this.platform(client, code);
+    const anon = this.anonymizer(client);
+    const q = parseQuery(query);
+    const rows = await this.prisma.courseEnrollment.findMany({
+      where: {
+        platformId: platform.id,
+        ...(q.courseId !== null ? { courseId: q.courseId } : {}),
+        ...(q.changedSince ? { changedAt: { gt: q.changedSince } } : {}),
+        ...(q.afterId ? { id: { gt: q.afterId } } : {}),
+      },
+      orderBy: { id: 'asc' },
+      take: q.limit + 1,
+    });
+    return toPage(rows, q.limit, (e) => {
+      const gradeItems = Array.isArray(e.gradeItems) ? (e.gradeItems as any[]) : [];
+      return {
+        platform: platform.code,
+        courseId: e.courseId,
+        userId: e.userId,
+        userIdnumber: (anon ? anon.userIdnumber(e.userIdnumber) : e.userIdnumber) || null,
+        // null en Insights = esa plataforma no deja distinguir activas de
+        // suspendidas: se da como activa y `isActiveKnown` lo avisa.
+        isActive: e.activeEnrollment ?? true,
+        isActiveKnown: e.activeEnrollment !== null,
+        courseCompletedAt: null, // Fase B: Insights aún no guarda la finalización del curso.
+        changedAt: e.changedAt.toISOString(),
+        firstname: anon ? anon.firstName(e.firstname) : e.firstname,
+        lastname: anon ? anon.lastName(e.lastname) : e.lastname,
+        username: anon ? anon.username(e.username) : e.username,
+        email: anon ? anon.email(e.email) : e.email,
+        roles: e.roles,
+        firstAccessAt: isoFromUnix(e.firstAccess),
+        lastAccessAt: isoFromUnix(e.lastAccess),
+        lastCourseAccessAt: isoFromUnix(e.lastCourseAccess),
+        activitiesCompleted: e.activitiesCompleted,
+        activitiesTotal: e.activitiesTotal,
+        evaluationsCompleted: e.evaluationsCompleted,
+        evaluationsTotal: e.evaluationsTotal,
+        finalGrade: e.finalGrade,
+        coursePercentage: e.coursePercentage,
+        courseScoreOutOf10: e.courseScoreOutOf10,
+        forumMessageCount: e.forumMessageCount,
+        gradeItems: gradeItems.map((g) => ({
+          ...g,
+          feedback: anon ? anon.freeText(g?.feedback) : g?.feedback,
+        })),
+        syncedAt: e.syncedAt.toISOString(),
+      };
+    });
+  }
+
+  /** Fases B y C (aún sin datos en Insights): página vacía para que el cliente no falle. */
+  async notYetAvailable(client: ApiClient, code: string, query: PageQuery) {
+    await this.platform(client, code);
+    parseQuery(query);
+    return { data: [], nextCursor: null };
+  }
+
+  async zoomSessions(client: ApiClient, code: string, query: PageQuery) {
+    const platform = await this.platform(client, code);
+    const q = parseQuery(query);
+    const rows = await this.prisma.zoomSession.findMany({
+      where: {
+        platformId: platform.id,
+        ...(q.courseId !== null ? { courseId: q.courseId } : {}),
+        ...(q.changedSince ? { syncedAt: { gt: q.changedSince } } : {}),
+        ...(q.afterId ? { id: { gt: q.afterId } } : {}),
+      },
+      orderBy: { id: 'asc' },
+      take: q.limit + 1,
+    });
+    return toPage(rows, q.limit, (s) => ({
+      platform: platform.code,
+      sessionId: s.moodleSessionId,
+      courseId: s.courseId || null, // 0 en Moodle = la actividad se borró
+      cmId: s.cmId || null,
+      zoomId: s.zoomId || null,
+      activityName: s.activityName,
+      meetingId: s.meetingId,
+      uuid: s.uuid,
+      topic: s.topic,
+      webinar: s.webinar,
+      startAt: s.startTime.toISOString(),
+      endAt: s.endTime.toISOString(),
+      durationMinutes: s.durationMinutes,
+      totalMinutes: s.totalMinutes,
+      participantsCount: s.participantsCount,
+      changedAt: s.syncedAt.toISOString(),
+    }));
+  }
+
+  async zoomParticipants(client: ApiClient, code: string, query: PageQuery) {
+    const platform = await this.platform(client, code);
+    const anon = this.anonymizer(client);
+    const q = parseQuery(query);
+    const rows = await this.prisma.zoomParticipant.findMany({
+      where: {
+        platformId: platform.id,
+        ...(q.courseId !== null || q.changedSince
+          ? {
+              session: {
+                ...(q.courseId !== null ? { courseId: q.courseId } : {}),
+                ...(q.changedSince ? { syncedAt: { gt: q.changedSince } } : {}),
+              },
+            }
+          : {}),
+        ...(q.afterId ? { id: { gt: q.afterId } } : {}),
+      },
+      include: { session: { select: { moodleSessionId: true, courseId: true, syncedAt: true } } },
+      orderBy: { id: 'asc' },
+      take: q.limit + 1,
+    });
+    return toPage(rows, q.limit, (p) => ({
+      platform: platform.code,
+      participantId: p.moodleRowId,
+      sessionId: p.session.moodleSessionId,
+      courseId: p.session.courseId || null,
+      userId: p.userId, // null = Zoom no lo pudo casar con un usuario de Moodle
+      zoomUserId: anon ? anon.opaqueId(p.zoomUserId) : p.zoomUserId,
+      name: anon ? anon.fullName(p.name) : p.name,
+      email: anon ? anon.email(p.email) : p.email,
+      joinAt: p.joinTime.toISOString(),
+      leaveAt: p.leaveTime.toISOString(),
+      durationSeconds: p.durationSeconds,
+      changedAt: p.session.syncedAt.toISOString(),
+    }));
+  }
+}

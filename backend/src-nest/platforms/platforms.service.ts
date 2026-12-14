@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePlatformDto } from './dto/create-platform.dto';
 import { UpdatePlatformDto } from './dto/update-platform.dto';
-import { normalizeUrl, slugifyPlatform, normalizeOptionalAmount } from '../common/platform-utils';
+import { normalizeUrl, slugifyPlatform, normalizeOptionalAmount, platformCodeFromSlug } from '../common/platform-utils';
 import { MoodleClient } from '../sync/moodle-client.service';
 import { UsersService } from '../users/users.service';
 import type { PublicUser } from '../auth/auth.service';
@@ -182,10 +182,15 @@ export class PlatformsService {
       throw new BadRequestException('monthlyCharge debe ser un número mayor o igual a 0.');
     }
 
+    const slug = slugifyPlatform(dto.name || dto.url);
+    const takenCodes = new Set(
+      (await this.prisma.platform.findMany({ select: { code: true } })).map((p) => p.code),
+    );
     const created = await this.prisma.platform.create({
       data: {
         name: dto.name.trim(),
-        slug: slugifyPlatform(dto.name || dto.url),
+        slug,
+        code: platformCodeFromSlug(slug, takenCodes),
         url: normalizedUrl,
         token: dto.token.trim(),
         monthlyCharge,

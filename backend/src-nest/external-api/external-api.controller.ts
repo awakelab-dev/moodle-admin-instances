@@ -1,0 +1,74 @@
+import { Controller, Get, Param, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { Public } from '../common/decorators/public.decorator';
+import { ApiClientGuard, ApiScopeRequired } from './api-client.guard';
+import { ExternalApiService, PageQuery } from './external-api.service';
+import { OPENAPI_DOCUMENT } from './openapi';
+import { ProblemFilter } from './problem';
+
+/**
+ * API para sistemas: /api/v1/... (el prefijo /api lo pone main.ts). Solo
+ * lectura, con clave de cliente (ver ApiClientGuard), nunca con la sesión de
+ * un usuario de la web. Contrato en openapi.ts (servido en /api/v1/openapi.json)
+ * y explicado en docs/external-api.md.
+ */
+@Public()
+@Controller('v1')
+@UseFilters(ProblemFilter)
+export class ExternalApiController {
+  constructor(private api: ExternalApiService) {}
+
+  /** Contrato OpenAPI (sin datos, así que sin clave). */
+  @Get('openapi.json')
+  openapi() {
+    return OPENAPI_DOCUMENT;
+  }
+
+  /** Cualquier clave válida: es la puerta de entrada (solo lista las plataformas que la clave ve). */
+  @Get('platforms')
+  @UseGuards(ApiClientGuard)
+  platforms(@Req() req: any) {
+    return this.api.platforms(req.apiClient);
+  }
+
+  @Get('platforms/:code/courses')
+  @UseGuards(ApiClientGuard)
+  @ApiScopeRequired('courses')
+  courses(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
+    return this.api.courses(req.apiClient, code, query);
+  }
+
+  @Get('platforms/:code/enrollments')
+  @UseGuards(ApiClientGuard)
+  @ApiScopeRequired('enrollments')
+  enrollments(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
+    return this.api.enrollments(req.apiClient, code, query);
+  }
+
+  @Get('platforms/:code/activity-completions')
+  @UseGuards(ApiClientGuard)
+  @ApiScopeRequired('activity-completions')
+  activityCompletions(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
+    return this.api.notYetAvailable(req.apiClient, code, query);
+  }
+
+  @Get('platforms/:code/daily-activity')
+  @UseGuards(ApiClientGuard)
+  @ApiScopeRequired('daily-activity')
+  dailyActivity(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
+    return this.api.notYetAvailable(req.apiClient, code, query);
+  }
+
+  @Get('platforms/:code/zoom-sessions')
+  @UseGuards(ApiClientGuard)
+  @ApiScopeRequired('zoom-sessions')
+  zoomSessions(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
+    return this.api.zoomSessions(req.apiClient, code, query);
+  }
+
+  @Get('platforms/:code/zoom-participants')
+  @UseGuards(ApiClientGuard)
+  @ApiScopeRequired('zoom-participants')
+  zoomParticipants(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
+    return this.api.zoomParticipants(req.apiClient, code, query);
+  }
+}

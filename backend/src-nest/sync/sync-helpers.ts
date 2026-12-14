@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 // .mbz es la extensión de los archivos de copia de seguridad (backup) de Moodle.
 const BACKUP_EXTENSIONS = ['.mbz'];
 
@@ -447,6 +448,7 @@ export function upsertUserAccumulator(userSizeMap: Record<string, any>, userId: 
       username: fallbackUsername,
       fullname: fallbackFullname,
       email: partialUser.email || '',
+      idnumber: partialUser.idnumber || '',
       totalBytes: 0,
     };
     return userSizeMap[key];
@@ -467,5 +469,28 @@ export function upsertUserAccumulator(userSizeMap: Record<string, any>, userId: 
   if (partialUser.email && !userSizeMap[key].email) {
     userSizeMap[key].email = partialUser.email;
   }
+  if (partialUser.idnumber && !userSizeMap[key].idnumber) {
+    userSizeMap[key].idnumber = partialUser.idnumber;
+  }
   return userSizeMap[key];
+}
+
+/**
+ * Huella de lo que publica una fila (API para sistemas, ?changedSince=). La
+ * sync reescribe cursos y matriculas cada noche: con esto su changedAt solo
+ * avanza cuando cambia de verdad algo de la fila. BigInt se pasa a texto
+ * (JSON.stringify no lo admite).
+ */
+export function rowHash(value: unknown): string {
+  const json = JSON.stringify(value, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
+  return createHash('sha1').update(json).digest('hex');
+}
+
+/** changedAt de una fila: el anterior si la huella no cambio, si no `now`. */
+export function nextChangedAt(
+  previous: { rowHash: string | null; changedAt: Date } | undefined,
+  hash: string,
+  now: Date,
+): Date {
+  return previous && previous.rowHash === hash ? previous.changedAt : now;
 }

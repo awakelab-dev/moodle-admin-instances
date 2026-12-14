@@ -14,6 +14,8 @@ import {
   detectGradesWsAvailability,
   extractCoursePercentage,
   getCourseBackupSize,
+  nextChangedAt,
+  rowHash,
   upsertUserAccumulator,
 } from './sync-helpers';
 
@@ -149,6 +151,7 @@ export class SyncService {
         visible: course.visible !== 0,
         start_date: clampInt4Date(course.startdate || null),
         end_date: clampInt4Date(course.enddate || null),
+        idnumber: typeof course.idnumber === 'string' ? course.idnumber.trim() : '',
       };
     }
 
@@ -194,6 +197,7 @@ export class SyncService {
             username: u.username,
             fullname: `${u.firstname || ''} ${u.lastname || ''}`.trim(),
             email: u.email || '',
+            idnumber: typeof u.idnumber === 'string' ? u.idnumber.trim() : '',
           });
           enrollmentPairs.push({ courseId: course.id, userId: u.id });
         }
@@ -347,10 +351,26 @@ export class SyncService {
     // STEP 5: persist to Postgres
     const now = new Date();
     const validCourseIds = courseIds.filter((id) => courseMetaMap[id]);
+    // Huella anterior de cada curso, para que changedAt solo avance si cambia
+    // algo (API para sistemas, ?changedSince=).
+    const previousCourses = new Map(
+      (
+        await this.prisma.course.findMany({
+          where: { platformId: platform.id },
+          select: { courseId: true, rowHash: true, changedAt: true },
+        })
+      ).map((c) => [c.courseId, c]),
+    );
 
     await runInBatches(validCourseIds, DB_WRITE_CONCURRENCY, async (courseId) => {
       const meta = courseMetaMap[courseId];
       const sizes = courseSizes[courseId];
+      const hash = rowHash({
+        meta,
+        averageGradePercent: courseGradeAverages[courseId] ?? null,
+        sizes,
+      });
+      const changedAt = nextChangedAt(previousCourses.get(courseId), hash, now);
       try {
         await this.prisma.course.upsert({
           where: { platform_course_unique: { platformId: platform.id, courseId } },
@@ -365,11 +385,14 @@ export class SyncService {
             visible: meta.visible,
             startDate: meta.start_date,
             endDate: meta.end_date,
+            idnumber: meta.idnumber,
             averageGradePercent: courseGradeAverages[courseId] ?? null,
             sizeBytes: BigInt(sizes.content),
             backupSizeBytes: BigInt(sizes.backup),
             assignmentSizeBytes: BigInt(sizes.assignments),
             forumSizeBytes: BigInt(sizes.forums),
+            rowHash: hash,
+            changedAt,
             syncedAt: now,
           },
           update: {
@@ -381,11 +404,14 @@ export class SyncService {
             visible: meta.visible,
             startDate: meta.start_date,
             endDate: meta.end_date,
+            idnumber: meta.idnumber,
             averageGradePercent: courseGradeAverages[courseId] ?? null,
             sizeBytes: BigInt(sizes.content),
             backupSizeBytes: BigInt(sizes.backup),
             assignmentSizeBytes: BigInt(sizes.assignments),
             forumSizeBytes: BigInt(sizes.forums),
+            rowHash: hash,
+            changedAt,
             syncedAt: now,
           },
         });
@@ -402,8 +428,8 @@ export class SyncService {
       try {
         await this.prisma.moodleUser.upsert({
           where: { platform_user_unique: { platformId: platform.id, userId: Number(uid) } },
-          create: { platformId: platform.id, moodleName: platform.name, userId: Number(uid), username: u.username, fullname: u.fullname, email: u.email || '', totalSizeBytes: BigInt(u.totalBytes), averageGradePercent, syncedAt: now },
-          update: { moodleName: platform.name, username: u.username, fullname: u.fullname, email: u.email || '', totalSizeBytes: BigInt(u.totalBytes), averageGradePercent, syncedAt: now },
+          create: { platformId: platform.id, moodleName: platform.name, userId: Number(uid), username: u.username, fullname: u.fullname, email: u.email || '', idnumber: u.idnumber || '', totalSizeBytes: BigInt(u.totalBytes), averageGradePercent, syncedAt: now },
+          update: { moodleName: platform.name, username: u.username, fullname: u.fullname, email: u.email || '', idnumber: u.idnumber || '', totalSizeBytes: BigInt(u.totalBytes), averageGradePercent, syncedAt: now },
         });
       } catch (err: any) {
         console.error(`  ⚠ Error saving user ${uid}: ${err.message}`);
