@@ -1,0 +1,213 @@
+// Informes de asistencia: semanal (lunes-viernes, por grupo) y diario
+// (entrada/salida/sesiones/minutos/estado), con vista previa en pantalla y
+// descarga en el mismo formato Excel que la app original.
+import { useEffect, useState } from 'react';
+import { Download } from 'lucide-react';
+import { getAttendanceCourses, getAttendanceWeeklyReport, getAttendanceDailyReport, downloadAttendanceWeeklyExcel, downloadAttendanceDailyExcel } from '../../api';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+
+function mondayOf(date) {
+  const d = new Date(date);
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diff);
+  return d.toISOString().slice(0, 10);
+}
+
+function fridayOf(mondayStr) {
+  const d = new Date(mondayStr + 'T12:00:00');
+  d.setDate(d.getDate() + 4);
+  return d.toISOString().slice(0, 10);
+}
+
+export default function ReportesAsistenciaPage({ initialCourse }) {
+  const [courses, setCourses] = useState([]);
+  const [courseId, setCourseId] = useState(initialCourse?.id || '');
+  const [tab, setTab] = useState('weekly');
+
+  const today = new Date().toISOString().slice(0, 10);
+  const [startDate, setStartDate] = useState(mondayOf(today));
+  const [endDate, setEndDate] = useState(fridayOf(mondayOf(today)));
+  const [date, setDate] = useState(today);
+
+  const [weeklyRows, setWeeklyRows] = useState([]);
+  const [dailyRows, setDailyRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [msg, setMsg] = useState(null);
+
+  useEffect(() => {
+    getAttendanceCourses().then(setCourses).catch((err) => flash(err.message, 'error'));
+  }, []);
+
+  useEffect(() => {
+    if (courseId) loadPreview();
+  }, [courseId, tab]);
+
+  function flash(text, type = 'success') {
+    setMsg({ text, type });
+    setTimeout(() => setMsg(null), 5000);
+  }
+
+  async function loadPreview() {
+    setLoading(true);
+    try {
+      if (tab === 'weekly') {
+        const res = await getAttendanceWeeklyReport(courseId, { startDate, endDate });
+        setWeeklyRows(res.data);
+      } else {
+        const res = await getAttendanceDailyReport(courseId, { date });
+        setDailyRows(res.data);
+      }
+    } catch (err) {
+      flash(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleDownload() {
+    try {
+      if (tab === 'weekly') await downloadAttendanceWeeklyExcel(courseId, { startDate, endDate });
+      else await downloadAttendanceDailyExcel(courseId, { date });
+    } catch (err) {
+      flash(err.message, 'error');
+    }
+  }
+
+  const weekDayKeys = weeklyRows.length > 0 ? Object.keys(weeklyRows[0]).filter((k) => !['nombre', 'grupo', 'totalSemana', 'estado', 'objetivo'].includes(k)) : [];
+
+  return (
+    <div className="section-stack">
+      <div className="config-header">
+        <div>
+          <p className="eyebrow">Control Asistencia</p>
+          <h2 className="card-title section-title">Informes de Asistencia</h2>
+          <p className="panel-description">Vista previa y exportación a Excel, semanal o diaria.</p>
+        </div>
+      </div>
+
+      {msg && (
+        <Alert variant={msg.type === 'error' ? 'destructive' : 'default'}>
+          <AlertDescription>{msg.text}</AlertDescription>
+        </Alert>
+      )}
+
+      <div className="asis-toolbar">
+        <Select value={courseId} onValueChange={setCourseId}>
+          <SelectTrigger className="w-80"><SelectValue placeholder="Selecciona un curso…" /></SelectTrigger>
+          <SelectContent>
+            {courses.map((c) => <SelectItem key={c.id} value={c.id}>{c.fullname}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="weekly">Semanal</TabsTrigger>
+          <TabsTrigger value="daily">Diario</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="weekly">
+          <div className="asis-toolbar">
+            <div>
+              <Label>Desde (lunes)</Label>
+              <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+            </div>
+            <div>
+              <Label>Hasta (viernes)</Label>
+              <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+            </div>
+            <Button type="button" onClick={loadPreview} disabled={!courseId}>Ver vista previa</Button>
+            <Button type="button" variant="outline" onClick={handleDownload} disabled={!courseId}>
+              <Download size={14} /> Descargar Excel
+            </Button>
+          </div>
+
+          {loading ? (
+            <p className="empty">Cargando…</p>
+          ) : weeklyRows.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Alumno</TableHead>
+                  <TableHead>Grupo</TableHead>
+                  {weekDayKeys.map((k) => <TableHead key={k}>{k}</TableHead>)}
+                  <TableHead>Total</TableHead>
+                  <TableHead>Estado</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {weeklyRows.map((row, idx) => (
+                  <TableRow key={idx}>
+                    <TableCell>{row.nombre}</TableCell>
+                    <TableCell>{row.grupo}</TableCell>
+                    {weekDayKeys.map((k) => <TableCell key={k}>{row[k] === -1 ? 'Feriado' : row[k]}</TableCell>)}
+                    <TableCell>{row.totalSemana}</TableCell>
+                    <TableCell>{row.estado}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <p className="empty">Sin datos para este curso/rango. Sincroniza el curso primero.</p>
+          )}
+        </TabsContent>
+
+        <TabsContent value="daily">
+          <div className="asis-toolbar">
+            <div>
+              <Label>Fecha</Label>
+              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            </div>
+            <Button type="button" onClick={loadPreview} disabled={!courseId}>Ver vista previa</Button>
+            <Button type="button" variant="outline" onClick={handleDownload} disabled={!courseId}>
+              <Download size={14} /> Descargar Excel
+            </Button>
+          </div>
+
+          {loading ? (
+            <p className="empty">Cargando…</p>
+          ) : dailyRows.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Alumno</TableHead>
+                  <TableHead>Grupo</TableHead>
+                  <TableHead>Entrada</TableHead>
+                  <TableHead>Salida</TableHead>
+                  <TableHead>Sesiones</TableHead>
+                  <TableHead>Minutos</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead>Cumple</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {dailyRows.map((row, idx) => (
+                  <TableRow key={idx}>
+                    <TableCell>{row.nombre}</TableCell>
+                    <TableCell>{row.grupo}</TableCell>
+                    <TableCell>{row.entrada}</TableCell>
+                    <TableCell>{row.salida}</TableCell>
+                    <TableCell>{row.sesiones}</TableCell>
+                    <TableCell>{row.minutos}</TableCell>
+                    <TableCell>{row.estado}</TableCell>
+                    <TableCell>{row.cumple}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <p className="empty">Sin datos para esta fecha. Sincroniza el curso primero.</p>
+          )}
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

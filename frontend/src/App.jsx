@@ -3,7 +3,7 @@
 // vistas (sin react-router, solo estado local `view`) y el sidebar con sus
 // tres categorías colapsables.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog, CalendarCheck, FileSpreadsheet } from 'lucide-react';
 import {
   clearAuthSession,
   getCurrentUser,
@@ -33,6 +33,8 @@ const ConfigPage = lazy(() => import('./components/ConfigPage'));
 const UsersPage = lazy(() => import('./components/UsersPage'));
 const PlansPage = lazy(() => import('./components/PlansPage'));
 const AccountPage = lazy(() => import('./components/AccountPage'));
+const ItinerariosCursosPage = lazy(() => import('./components/attendance/ItinerariosCursosPage'));
+const ReportesAsistenciaPage = lazy(() => import('./components/attendance/ReportesAsistenciaPage'));
 const ROLE_LABELS = {
   admin: 'Acceso total',
   limited: 'Sin sincronización',
@@ -57,6 +59,8 @@ export default function App() {
   const [storageNavExpanded, setStorageNavExpanded] = useState(true);
   const [insightsNavExpanded, setInsightsNavExpanded] = useState(true);
   const [toolsNavExpanded, setToolsNavExpanded] = useState(true);
+  const [attendanceNavExpanded, setAttendanceNavExpanded] = useState(true);
+  const [selectedAttendanceCourse, setSelectedAttendanceCourse] = useState(null);
   const [configNavExpanded, setConfigNavExpanded] = useState(true);
   // Tema claro de toda la app (Dashboard, Cursos y Alumnos, Storage,
   // Configuración, Usuarios). Preferencia por navegador (no por
@@ -284,6 +288,16 @@ export default function App() {
       />
     ),
     'courses-students': <CoursesStudentsPage />,
+    'asistencia-cursos': (
+      <ItinerariosCursosPage
+        userRole={currentUserRole}
+        onOpenReports={(course) => {
+          setSelectedAttendanceCourse(course);
+          setView('asistencia-reportes');
+        }}
+      />
+    ),
+    'asistencia-reportes': <ReportesAsistenciaPage initialCourse={selectedAttendanceCourse} />,
     notifications: <NotificationsPage />,
     scorm: <ScormPage />,
     security: <SecurityPage />,
@@ -437,6 +451,44 @@ export default function App() {
                 </button>
               )}
             </div>
+          )}
+
+          {!isConfigViewer && (
+            <>
+              <button
+                type="button"
+                className="sidebar-nav-category"
+                onClick={() => setAttendanceNavExpanded((prev) => !prev)}
+                aria-expanded={attendanceNavExpanded}
+              >
+                <span>Control Asistencia</span>
+                <ChevronDown
+                  size={16}
+                  className={`sidebar-nav-chevron ${attendanceNavExpanded ? '' : 'is-collapsed'}`}
+                />
+              </button>
+
+              {attendanceNavExpanded && (
+                <div className="sidebar-nav-group">
+                  <button
+                    type="button"
+                    className={`sidebar-nav-item ${resolvedView === 'asistencia-cursos' ? 'active' : ''}`}
+                    onClick={() => setView('asistencia-cursos')}
+                  >
+                    <CalendarCheck size={16} />
+                    Itinerarios y Cursos
+                  </button>
+                  <button
+                    type="button"
+                    className={`sidebar-nav-item ${resolvedView === 'asistencia-reportes' ? 'active' : ''}`}
+                    onClick={() => setView('asistencia-reportes')}
+                  >
+                    <FileSpreadsheet size={16} />
+                    Informes
+                  </button>
+                </div>
+              )}
+            </>
           )}
 
           {isAdmin && (

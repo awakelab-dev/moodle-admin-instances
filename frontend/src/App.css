@@ -2573,3 +2573,137 @@ input:focus-visible {
 .placeholder-chip-remove:hover {
   background: rgba(1, 25, 50, 0.35);
 }
+
+/* ─── Control Asistencia ─── */
+.asis-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.asis-form-card {
+  margin-bottom: 1rem;
+}
+
+.asis-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.asis-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+.asis-course-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
+.asis-course-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.asis-course-image {
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+}
+
+.asis-course-image-placeholder {
+  background: var(--color-surface-muted);
+  border: 1px dashed var(--color-border-soft);
+}
+
+.asis-course-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--color-brand);
+}
+
+.asis-course-sub {
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.asis-course-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.3rem;
+}
+
+.asis-spin {
+  animation: asis-spin 1s linear infinite;
+}
+
+@keyframes asis-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.asis-modal-card {
+  max-width: 760px;
+  width: 95%;
+  max-height: 85vh;
+  overflow-y: auto;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.asis-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.asis-group-rules-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.asis-group-rule-row {
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-card);
+  padding: 0.75rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.asis-group-rule-name {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-brand);
+}
+
+.asis-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+}
+
+.asis-user-list {
+  display: grid;
+  gap: 0.4rem;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-control);
+}
+
+.asis-user-email {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
