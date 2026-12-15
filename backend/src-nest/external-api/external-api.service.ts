@@ -34,6 +34,9 @@ export interface PageQuery {
   courseId?: string;
   cursor?: string;
   limit?: string;
+  /** Solo daily-activity: días AAAA-MM-DD, ambos incluidos. */
+  from?: string;
+  to?: string;
 }
 
 interface ParsedQuery {
@@ -77,6 +80,18 @@ function parseQuery(q: PageQuery): ParsedQuery {
     }
   }
   return { changedSince, courseId, afterId, limit };
+}
+
+/** `from`/`to` (AAAA-MM-DD, ambos incluidos) de la actividad diaria. */
+function parseDayRange(q: { from?: string; to?: string }) {
+  const parse = (v: string | undefined, name: string) => {
+    if (!v) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) {
+      throw new ProblemException(400, 'Bad Request', `${name} must be a date (YYYY-MM-DD).`);
+    }
+    return new Date(`${v}T00:00:00Z`);
+  };
+  return { from: parse(q.from, 'from'), to: parse(q.to, 'to') };
 }
 
 /** Recorta a `limit` filas y calcula el cursor de la siguiente página (se pidió limit + 1). */
@@ -246,7 +261,7 @@ export class ExternalApiService {
     });
   }
 
-  /** Fases B y C (aún sin datos en Insights): página vacía para que el cliente no falle. */
+  /** Fase B (aún sin datos en Insights): página vacía para que el cliente no falle. */
   async notYetAvailable(client: ApiClient, code: string, query: PageQuery) {
     await this.platform(client, code);
     parseQuery(query);
@@ -321,5 +336,178 @@ export class ExternalApiService {
       durationSeconds: p.durationSeconds,
       changedAt: p.session.syncedAt.toISOString(),
     }));
+  }
+
+  // ─────────────── Control Asistencia (módulo attendance/, de Pablo) ───────────────
+  // Datos de los cursos dados de alta en Control Asistencia: itinerarios,
+  // cursos con sus reglas por grupo, resultado por alumno y actividad diaria
+  // calculada desde el registro de Moodle (local_wsgetlog). Solo existen para
+  // los cursos registrados ahí, no para todos los de la plataforma.
+
+  async attendanceItineraries(client: ApiClient, code: string, query: PageQuery) {
+    const platform = await this.platform(client, code);
+    const q = parseQuery(query);
+    const rows = await this.prisma.attendanceItinerary.findMany({
+      where: {
+        platformId: platform.id,
+        ...(q.courseId !== null ? { parentCourseId: q.courseId } : {}),
+        ...(q.changedSince ? { updatedAt: { gt: q.changedSince } } : {}),
+        ...(q.afterId ? { id: { gt: q.afterId } } : {}),
+      },
+      orderBy: { id: 'asc' },
+      take: q.limit + 1,
+    });
+    return toPage(rows, q.limit, (i) => ({
+      platform: platform.code,
+      itineraryId: i.id,
+      name: i.name,
+      parentCourseId: i.parentCourseId,
+      entityName: i.entityName,
+      cif: i.cif,
+      createdAt: i.createdAt.toISOString(),
+      changedAt: i.updatedAt.toISOString(),
+    }));
+  }
+
+  async attendanceCourses(client: ApiClient, code: string, query: PageQuery) {
+    const platform = await this.platform(client, code);
+    const q = parseQuery(query);
+    const rows = await this.prisma.attendanceCourse.findMany({
+      where: {
+        platformId: platform.id,
+        ...(q.courseId !== null ? { moodleCourseId: q.courseId } : {}),
+        ...(q.changedSince
+          ? {
+              OR: [
+                { updatedAt: { gt: q.changedSince } },
+                { groupRules: { some: { updatedAt: { gt: q.changedSince } } } },
+              ],
+            }
+          : {}),
+        ...(q.afterId ? { id: { gt: q.afterId } } : {}),
+      },
+      include: { groupRules: { orderBy: { moodleGroupId: 'asc' } } },
+      orderBy: { id: 'asc' },
+      take: q.limit + 1,
+    });
+    return toPage(rows, q.limit, (c) => {
+      const changed = [c.updatedAt, ...c.groupRules.map((r) => r.updatedAt)].reduce((a, b) => (b > a ? b : a));
+      return {
+        platform: platform.code,
+        courseId: c.moodleCourseId,
+        attendanceCourseId: c.id,
+        itineraryId: c.itineraryId,
+        shortname: c.shortname,
+        fullname: c.fullname,
+        entityName: c.entityName,
+        cif: c.cif,
+        startAt: c.startDate?.toISOString() ?? null,
+        endAt: c.endDate?.toISOString() ?? null,
+        minMinutes: c.minMinutes,
+        globalThreshold: c.globalThreshold,
+        totalHours: c.totalHours,
+        scheduleTime: c.scheduleTime,
+        holidays: c.holidays,
+        sortOrder: c.sortOrder,
+        groupRules: c.groupRules.map((r) => ({
+          groupId: r.moodleGroupId,
+          groupName: r.groupName,
+          startAt: r.startDate.toISOString(),
+          endAt: r.endDate.toISOString(),
+          scheduleTime: r.scheduleTime,
+          holidays: r.holidays,
+          minMinutesPerDay: r.minMinutesPerDay,
+          globalAttendancePercent: r.globalAttendancePercent,
+          changedAt: r.updatedAt.toISOString(),
+        })),
+        registeredAt: c.registeredAt.toISOString(),
+        changedAt: changed.toISOString(),
+      };
+    });
+  }
+
+  async attendanceResults(client: ApiClient, code: string, query: PageQuery) {
+    const platform = await this.platform(client, code);
+    const anon = this.anonymizer(client);
+    const q = parseQuery(query);
+    const rows = await this.prisma.attendanceResult.findMany({
+      where: {
+        course: {
+          platformId: platform.id,
+          ...(q.courseId !== null ? { moodleCourseId: q.courseId } : {}),
+        },
+        ...(q.changedSince ? { processedAt: { gt: q.changedSince } } : {}),
+        ...(q.afterId ? { id: { gt: q.afterId } } : {}),
+      },
+      include: { course: { select: { id: true, moodleCourseId: true } }, _count: { select: { days: true } } },
+      orderBy: { id: 'asc' },
+      take: q.limit + 1,
+    });
+    return toPage(rows, q.limit, (r) => ({
+      platform: platform.code,
+      courseId: r.course.moodleCourseId,
+      userId: r.moodleUserId,
+      attendanceCourseId: r.course.id,
+      groupName: r.groupName,
+      totalMinutes: r.totalMinutes,
+      daysWithActivity: r._count.days,
+      username: anon ? anon.username(r.username) : r.username,
+      fullname: anon ? anon.fullName(r.fullname) : r.fullname,
+      changedAt: r.processedAt.toISOString(),
+    }));
+  }
+
+  /**
+   * Actividad diaria por alumno y curso (el `daily-activity` del contrato de
+   * ÁTICA), de los cursos de Control Asistencia: minutos conectados
+   * calculados desde el registro de Moodle (local_wsgetlog) con el criterio
+   * de Control Asistencia (los ratos entre acciones seguidas, con un máximo
+   * de inactividad: AttendanceDefaults.idleMinutes, 30 por defecto).
+   * `actions` = número de eventos de ese día. Lectura por rango de días.
+   */
+  async dailyActivity(client: ApiClient, code: string, query: PageQuery) {
+    const platform = await this.platform(client, code);
+    const q = parseQuery(query);
+    const { from, to } = parseDayRange(query);
+    const rows = await this.prisma.attendanceDay.findMany({
+      where: {
+        result: {
+          course: {
+            platformId: platform.id,
+            ...(q.courseId !== null ? { moodleCourseId: q.courseId } : {}),
+          },
+        },
+        ...(from || to ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
+        ...(q.afterId ? { id: { gt: q.afterId } } : {}),
+      },
+      include: {
+        result: {
+          select: { moodleUserId: true, groupName: true, processedAt: true, course: { select: { id: true, moodleCourseId: true } } },
+        },
+      },
+      orderBy: { id: 'asc' },
+      take: q.limit + 1,
+    });
+    return toPage(rows, q.limit, (d) => {
+      const events = Array.isArray(d.events) ? (d.events as unknown[]) : [];
+      return {
+        platform: platform.code,
+        courseId: d.result.course.moodleCourseId,
+        userId: d.result.moodleUserId,
+        date: d.date.toISOString().slice(0, 10),
+        connectedMinutes: d.minutes,
+        firstAccessAt: d.firstTimestamp?.toISOString() ?? null,
+        lastAccessAt: d.lastTimestamp?.toISOString() ?? null,
+        actions: events.length,
+        source: 'control_asistencia',
+        attendanceCourseId: d.result.course.id,
+        groupName: d.result.groupName,
+        events: events
+          .map((e) => (typeof e === 'number' || typeof e === 'string' ? new Date(e as any) : null))
+          .filter((e): e is Date => !!e && !Number.isNaN(e.getTime()))
+          .map((e) => e.toISOString()),
+        calculatedAt: d.result.processedAt.toISOString(),
+      };
+    });
   }
 }

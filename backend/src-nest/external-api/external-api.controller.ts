@@ -55,7 +55,7 @@ export class ExternalApiController {
   @UseGuards(ApiClientGuard)
   @ApiScopeRequired('daily-activity')
   dailyActivity(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
-    return this.api.notYetAvailable(req.apiClient, code, query);
+    return this.api.dailyActivity(req.apiClient, code, query);
   }
 
   @Get('platforms/:code/zoom-sessions')
@@ -70,5 +70,26 @@ export class ExternalApiController {
   @ApiScopeRequired('zoom-participants')
   zoomParticipants(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
     return this.api.zoomParticipants(req.apiClient, code, query);
+  }
+
+  @Get('platforms/:code/attendance-itineraries')
+  @UseGuards(ApiClientGuard)
+  @ApiScopeRequired('attendance-itineraries')
+  attendanceItineraries(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
+    return this.api.attendanceItineraries(req.apiClient, code, query);
+  }
+
+  @Get('platforms/:code/attendance-courses')
+  @UseGuards(ApiClientGuard)
+  @ApiScopeRequired('attendance-courses')
+  attendanceCourses(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
+    return this.api.attendanceCourses(req.apiClient, code, query);
+  }
+
+  @Get('platforms/:code/attendance-results')
+  @UseGuards(ApiClientGuard)
+  @ApiScopeRequired('attendance-results')
+  attendanceResults(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
+    return this.api.attendanceResults(req.apiClient, code, query);
   }
 }

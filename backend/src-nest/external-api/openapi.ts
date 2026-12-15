@@ -99,7 +99,10 @@ export const OPENAPI_DOCUMENT = {
     '/platforms/{code}/daily-activity': {
       get: {
         summary: 'Actividad diaria por alumno y curso',
-        description: 'Fase C: todavía siempre vacía.',
+        description:
+          'Solo de los cursos dados de alta en Control Asistencia: minutos conectados calculados desde el registro ' +
+          'de Moodle (plugin local_wsgetlog) sumando los ratos entre acciones seguidas, con un máximo de inactividad ' +
+          '(30 min por defecto). Para el resto de cursos no hay filas. Lectura por rango de días (from/to).',
         parameters: [
           { $ref: '#/components/parameters/code' },
           { name: 'from', in: 'query', schema: { type: 'string', format: 'date' } },
@@ -114,6 +117,19 @@ export const OPENAPI_DOCUMENT = {
         },
       },
     },
+    '/platforms/{code}/attendance-itineraries': platformRoute(
+      'Itinerarios de Control Asistencia',
+      'AttendanceItinerary',
+      'courseId filtra por el curso padre de Moodle.',
+    ),
+    '/platforms/{code}/attendance-courses': platformRoute(
+      'Cursos dados de alta en Control Asistencia, con sus reglas por grupo',
+      'AttendanceCourse',
+    ),
+    '/platforms/{code}/attendance-results': platformRoute(
+      'Resultado de Control Asistencia por alumno y curso (última sincronización)',
+      'AttendanceResult',
+    ),
     '/platforms/{code}/zoom-sessions': platformRoute(
       'Sesiones de Zoom celebradas (mod_zoom)',
       'ZoomSession',
@@ -258,6 +274,7 @@ export const OPENAPI_DOCUMENT = {
       },
       DailyActivity: {
         type: 'object',
+        required: ['platform', 'courseId', 'userId', 'date', 'connectedMinutes', 'firstAccessAt', 'lastAccessAt', 'actions'],
         properties: {
           platform: str,
           courseId: int,
@@ -266,7 +283,80 @@ export const OPENAPI_DOCUMENT = {
           connectedMinutes: int,
           firstAccessAt: instantN,
           lastAccessAt: instantN,
-          actions: int,
+          actions: { ...int, description: 'Eventos del registro de Moodle ese día.' },
+          source: { type: 'string', enum: ['control_asistencia'] },
+          attendanceCourseId: str,
+          groupName: str,
+          events: { type: 'array', items: instant, description: 'Instante de cada evento del día.' },
+          calculatedAt: instant,
+        },
+      },
+      AttendanceItinerary: {
+        type: 'object',
+        properties: {
+          platform: str,
+          itineraryId: str,
+          name: str,
+          parentCourseId: int,
+          entityName: strN,
+          cif: strN,
+          createdAt: instant,
+          changedAt: instant,
+        },
+      },
+      AttendanceCourse: {
+        type: 'object',
+        properties: {
+          platform: str,
+          courseId: int,
+          attendanceCourseId: str,
+          itineraryId: strN,
+          shortname: str,
+          fullname: str,
+          entityName: strN,
+          cif: strN,
+          startAt: instantN,
+          endAt: instantN,
+          minMinutes: { ...int, description: 'Minutos mínimos por día (por defecto del curso).' },
+          globalThreshold: { ...int, description: '% de asistencia global exigido (por defecto del curso).' },
+          totalHours: strN,
+          scheduleTime: strN,
+          holidays: { type: 'array', items: str },
+          sortOrder: int,
+          groupRules: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                groupId: int,
+                groupName: str,
+                startAt: instant,
+                endAt: instant,
+                scheduleTime: str,
+                holidays: { type: 'array', items: str },
+                minMinutesPerDay: int,
+                globalAttendancePercent: int,
+                changedAt: instant,
+              },
+            },
+          },
+          registeredAt: instant,
+          changedAt: instant,
+        },
+      },
+      AttendanceResult: {
+        type: 'object',
+        properties: {
+          platform: str,
+          courseId: int,
+          userId: int,
+          attendanceCourseId: str,
+          groupName: str,
+          totalMinutes: int,
+          daysWithActivity: int,
+          username: personal('identifier', str),
+          fullname: personal('identifier', str),
+          changedAt: { ...instant, description: 'Cuándo se calculó (sincronización de Control Asistencia).' },
         },
       },
       ZoomSession: {

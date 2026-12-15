@@ -20,8 +20,11 @@ Contrato completo en `GET /api/v1/openapi.json` (`backend/src-nest/external-api/
 | `GET /platforms/{code}/enrollments` | Matrícula de cada usuario en cada curso: identidad, roles, accesos, actividades, notas, foros | `changedSince` |
 | `GET /platforms/{code}/zoom-sessions` | Sesiones de Zoom celebradas | `changedSince` |
 | `GET /platforms/{code}/zoom-participants` | Tramos de conexión a cada sesión de Zoom | `changedSince` (de su sesión) |
+| `GET /platforms/{code}/daily-activity` | Minutos conectados por alumno, curso y día, con primera/última acción y cada evento. **Solo cursos de Control Asistencia** | `from` / `to` (días) |
+| `GET /platforms/{code}/attendance-itineraries` | Itinerarios de Control Asistencia | `changedSince` |
+| `GET /platforms/{code}/attendance-courses` | Cursos de Control Asistencia con su configuración y sus reglas por grupo | `changedSince` |
+| `GET /platforms/{code}/attendance-results` | Resultado de Control Asistencia por alumno y curso (minutos totales, grupo) | `changedSince` |
 | `GET /platforms/{code}/activity-completions` | Fase B: de momento siempre vacía | — |
-| `GET /platforms/{code}/daily-activity` | Fase C: de momento siempre vacía | — |
 
 Páginas `{ data, nextCursor }` (`limit` 1–500, 100 por defecto; seguir `cursor` hasta `nextCursor = null`). Todas
 admiten `courseId`.
@@ -29,6 +32,12 @@ admiten `courseId`.
 **`changedSince`:** la sincronización nocturna reescribe cursos y matrículas enteros, pero su `changedAt` solo avanza
 cuando cambia algo de lo que publica la fila (se guarda una huella, `row_hash`). Una matrícula que desaparece de Moodle
 no se anuncia: se nota al leer todo otra vez (reconciliación).
+
+**Control Asistencia** (módulo `attendance/`, el antiguo asistencia-moodle): solo tiene datos de los cursos dados de
+alta ahí, y la actividad diaria sale del registro de Moodle con el plugin `local_wsgetlog` (hoy solo en ibecon). Los
+minutos se calculan con su criterio: suma de los ratos entre acciones seguidas, con un máximo de inactividad
+(`AttendanceDefaults.idleMinutes`, 30). Cada sincronización de un curso recalcula y reescribe sus resultados: una
+lectura por días (`from`) los vuelve a traer.
 
 **`code` de la plataforma:** columna `platforms.code`, corta (`^[a-z0-9][a-z0-9_-]{0,31}$`) y estable: se saca del slug
 al crearla y no cambia aunque se renombre la plataforma.
@@ -67,6 +76,8 @@ Los campos personales van marcados `x-personal` en el OpenAPI, con los mismos ti
 | Zoom `name` | identifier | Nombre y apellido ficticios |
 | Zoom `zoomUserId` | identifier | 24 hex |
 | `gradeItems[].feedback` | sensitive | `[anonimizado]` (texto libre: puede contener cualquier cosa) |
+| Control Asistencia `username` | identifier | El mismo valor ficticio que en matrículas |
+| Control Asistencia `fullname` | identifier | Nombre y apellido ficticios (como el nombre de Zoom) |
 
 **Determinista:** cada sustituto es `HMAC-SHA256(secreto, tipo + "\0" + valor normalizado)` (normalizado = recortado,
 en minúsculas, sin tildes y con los espacios juntados). El mismo valor real da siempre el mismo ficticio, así que los

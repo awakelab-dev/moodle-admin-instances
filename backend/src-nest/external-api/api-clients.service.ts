@@ -21,6 +21,9 @@ export const API_SCOPES = [
   'daily-activity',
   'zoom-sessions',
   'zoom-participants',
+  'attendance-itineraries',
+  'attendance-courses',
+  'attendance-results',
 ] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 

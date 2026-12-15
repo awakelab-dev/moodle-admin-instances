@@ -685,6 +685,8 @@ model AttendanceItinerary {
   entityName     String?  @map("entity_name")
   cif            String?
   createdAt      DateTime @default(now()) @map("created_at")
+  // Para la API para sistemas (?changedSince=).
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
 
   courses AttendanceCourse[]
 
@@ -723,6 +725,9 @@ model AttendanceCourse {
   itineraryId      String? @map("itinerary_id")
   itinerary        AttendanceItinerary? @relation(fields: [itineraryId], references: [id], onDelete: SetNull)
   registeredAt     DateTime @default(now()) @map("registered_at")
+  // Para la API para sistemas (?changedSince=; también cuenta el updatedAt
+  // de sus AttendanceGroupRule).
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at")
 
   groupRules AttendanceGroupRule[]
   results    AttendanceResult[]
