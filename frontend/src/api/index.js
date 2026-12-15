@@ -354,13 +354,74 @@ export const revokeSecurityApiKey = (platformId) =>
     return result;
   });
 
-/* ─── Asistencia (sesiones de Zoom, plugin local_insightsattendance) ─── */
-export const getAttendancePlatforms = () => request('/attendance/platforms', { cache: 'no-store' });
-export const getAttendanceCourses = (platformId, params = {}) =>
-  request(buildPath(`/attendance/platforms/${platformId}/courses`, params), { cache: 'no-store' });
-export const getCourseAttendance = (platformId, courseId, params = {}) =>
-  request(buildPath(`/attendance/platforms/${platformId}/courses/${courseId}`, params), { cache: 'no-store' });
-export const getAttendanceSession = (sessionId) =>
-  request(`/attendance/sessions/${sessionId}`, { cache: 'no-store' });
-export const syncAttendance = (platformId, full = false) =>
-  request(`/attendance/platforms/${platformId}/sync`, { method: 'POST', body: JSON.stringify({ full }) });
+/* ─── Asistencia Zoom (sesiones de Zoom, plugin local_insightsattendance) ─── */
+export const getZoomAttendancePlatforms = () => request('/zoom-attendance/platforms', { cache: 'no-store' });
+export const getZoomAttendanceCourses = (platformId, params = {}) =>
+  request(buildPath(`/zoom-attendance/platforms/${platformId}/courses`, params), { cache: 'no-store' });
+export const getZoomCourseAttendance = (platformId, courseId, params = {}) =>
+  request(buildPath(`/zoom-attendance/platforms/${platformId}/courses/${courseId}`, params), { cache: 'no-store' });
+export const getZoomAttendanceSession = (sessionId) =>
+  request(`/zoom-attendance/sessions/${sessionId}`, { cache: 'no-store' });
+export const syncZoomAttendance = (platformId, full = false) =>
+  request(`/zoom-attendance/platforms/${platformId}/sync`, { method: 'POST', body: JSON.stringify({ full }) });
+
+/* ─── Control Asistencia ─── */
+export const getAttendanceItineraries = () => request('/attendance/itineraries', { cache: 'no-store' });
+export const createAttendanceItinerary = (data) => request('/attendance/itineraries', { method: 'POST', body: JSON.stringify(data) });
+export const updateAttendanceItinerary = (id, data) => request(`/attendance/itineraries/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+export const deleteAttendanceItinerary = (id) => request(`/attendance/itineraries/${id}`, { method: 'DELETE' });
+
+export const getAttendanceCourses = (itineraryId) => request(buildPath('/attendance/courses', { itineraryId }), { cache: 'no-store' });
+export const registerAttendanceCourse = (data) => request('/attendance/courses/register', { method: 'POST', body: JSON.stringify(data) });
+export const updateAttendanceCourseSettings = (id, data) => request(`/attendance/courses/${id}/settings`, { method: 'PUT', body: JSON.stringify(data) });
+export const reorderAttendanceCourses = (orderedCourseIds) => request('/attendance/courses/order', { method: 'PUT', body: JSON.stringify({ orderedCourseIds }) });
+export const syncAttendanceOrderFromMoodle = (data) => request('/attendance/courses/sync-order-from-moodle', { method: 'POST', body: JSON.stringify(data) });
+export const deleteAttendanceCourse = (id) => request(`/attendance/courses/${id}`, { method: 'DELETE' });
+
+export const getAttendanceMoodleGroups = (courseId) => request(`/attendance/courses/${courseId}/groups`, { cache: 'no-store' });
+export const getAttendanceGroupRules = (courseId) => request(`/attendance/courses/${courseId}/group-rules`, { cache: 'no-store' });
+export const upsertAttendanceGroupRule = (courseId, data) => request(`/attendance/courses/${courseId}/group-rules`, { method: 'PUT', body: JSON.stringify(data) });
+export const deleteAttendanceGroupRule = (courseId, moodleGroupId) => request(`/attendance/courses/${courseId}/group-rules/${moodleGroupId}`, { method: 'DELETE' });
+
+export const syncAttendanceCourse = (courseId) => request(`/attendance/courses/${courseId}/sync`, { method: 'POST' });
+export const getAttendanceDiagnostics = (courseId) => request(`/attendance/courses/${courseId}/diagnostics`, { cache: 'no-store' });
+
+export const getAttendanceWeeklyReport = (courseId, params) => request(buildPath(`/attendance/courses/${courseId}/reports/weekly`, params), { cache: 'no-store' });
+export const getAttendanceDailyReport = (courseId, params) => request(buildPath(`/attendance/courses/${courseId}/reports/daily`, params), { cache: 'no-store' });
+
+async function downloadAttendanceReport(path, filenameFallback) {
+  const session = getStoredAuthSession();
+  const res = await fetch(`${BASE}${path}`, {
+    headers: session?.token ? { Authorization: `Bearer ${session.token}` } : {},
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename=([^;]+)/);
+  const filename = match ? match[1].trim() : filenameFallback;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export const downloadAttendanceWeeklyExcel = (courseId, params) =>
+  downloadAttendanceReport(buildPath(`/attendance/courses/${courseId}/reports/weekly`, { ...params, format: 'xlsx' }), 'Asistencia_Semanal.xlsx');
+export const downloadAttendanceDailyExcel = (courseId, params) =>
+  downloadAttendanceReport(buildPath(`/attendance/courses/${courseId}/reports/daily`, { ...params, format: 'xlsx' }), 'Asistencia_Diaria.xlsx');
+
+export const getAttendanceMoodleCourses = (platformId) => request(`/attendance/platforms/${platformId}/moodle-courses`, { cache: 'no-store' });
+export const getAttendanceEnrolledUsers = (platformId, moodleCourseId) => request(`/attendance/platforms/${platformId}/moodle-courses/${moodleCourseId}/users`, { cache: 'no-store' });
+export const bulkEnrolAttendance = (platformId, data) => request(`/attendance/platforms/${platformId}/bulk-enrol`, { method: 'POST', body: JSON.stringify(data) });
+export const getAttendanceConditionalRules = (platformId, moodleCourseId) => request(`/attendance/platforms/${platformId}/conditional-rules/${moodleCourseId}`, { cache: 'no-store' });
+export const createAttendanceConditionalRule = (platformId, data) => request(`/attendance/platforms/${platformId}/conditional-rules`, { method: 'POST', body: JSON.stringify(data) });
+export const deleteAttendanceConditionalRule = (platformId, instanceId) => request(`/attendance/platforms/${platformId}/conditional-rules/${instanceId}`, { method: 'DELETE' });
+
+export const getAttendanceDefaults = () => request('/attendance/defaults', { cache: 'no-store' });
+export const updateAttendanceDefaults = (data) => request('/attendance/defaults', { method: 'PUT', body: JSON.stringify(data) });
+
+export const getAttendanceImageProxyUrl = (courseId) => `${BASE}/attendance/image-proxy?courseId=${encodeURIComponent(courseId)}`;

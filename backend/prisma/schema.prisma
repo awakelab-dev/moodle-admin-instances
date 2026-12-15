@@ -116,7 +116,7 @@ model Platform {
   // afectar al otro.
   securityApiKeyHash String? @map("security_api_key_hash")
 
-  // Sincronizacion de "Asistencia" (sesiones de Zoom), separada de las otras
+  // Sincronizacion de "Asistencia Zoom" (sesiones de Zoom), separada de las otras
   // dos: lee el web service del plugin local_insightsattendance, que solo
   // esta instalado en algunas plataformas. attendanceStatus: 'ok' |
   // 'plugin_missing' (el plugin no esta o su funcion no esta en el servicio
@@ -126,7 +126,29 @@ model Platform {
   attendanceStatus   String?   @map("attendance_status")
   attendanceError    String?   @map("attendance_error")
 
+  // Token de Web Service DEDICADO para el módulo "Control Asistencia"
+  // (matricular, crear/añadir grupos, enviar mensajes, leer logs del plugin
+  // local_wsgetlog). Null = usa `token` de arriba. Se recomienda uno
+  // separado por principio de menor privilegio: el token de arriba solo
+  // necesita permisos de LECTURA para el storage/cursos de siempre, mientras
+  // que asistencia necesita permisos de ESCRITURA (matricular, crear grupos,
+  // mandar mensajes) — separarlos limita el daño si uno de los dos se filtra
+  // o se usa mal, y permite revocar/rotar uno sin afectar al otro. En
+  // cualquier caso, el administrador del Moodle debe añadir las funciones de
+  // la sección 4.1 del documento de integración al servicio que use el token
+  // que se elija aquí.
+  attendanceToken String? @map("attendance_token")
+  // ID del informe personalizado de Report Builder (equivalente al "12" fijo
+  // en la app original) que expone, en este orden, usuario/nombre corto del
+  // curso/fecha de último acceso — fuente secundaria de accesos, se usa solo
+  // si el Moodle no tiene el plugin local_wsgetlog instalado. Null = no
+  // configurado para esta plataforma (el módulo de asistencia solo usará los
+  // logs del plugin o el lastcourseaccess de cada matriculado).
+  attendanceReportBuilderId Int? @map("attendance_report_builder_id")
+
   courses     Course[]
+  attendanceCourses     AttendanceCourse[]
+  attendanceItineraries AttendanceItinerary[]
   users       MoodleUser[]
   snapshots   PlatformSnapshot[]
   enrollments CourseEnrollment[]
@@ -639,4 +661,160 @@ model ApiClient {
   revokedAt   DateTime? @map("revoked_at")
 
   @@map("api_clients")
+}
+
+// ───────────────────────── Control Asistencia ─────────────────────────
+// Módulo portado desde la app separada "Control Asistencia"
+// (awakelab-dev/awk-itinerario, Node+Express+MongoDB) — ver
+// CONTROL_ASISTENCIA_INTEGRACION.md para el diseño original. Las 5
+// colecciones Mongo (registeredCourses, itineraries, attendanceSettings,
+// asistencia, users) se traducen aquí; `users` NO se migra (se usa
+// AuthUser/UserPlatformAccess, ya existentes). La conexión a Moodle (url +
+// token) ya no se guarda por curso/itinerario como en el original: se
+// reutiliza la `Platform` existente (campo `attendanceToken` si hace falta
+// uno dedicado, o `token` si no).
+
+// Itinerario formativo: agrupa varios AttendanceCourse bajo un curso padre
+// de Moodle (parentCourseId), todos conectados a la misma Platform.
+model AttendanceItinerary {
+  id             String   @id @default(uuid())
+  platformId     String   @map("platform_id")
+  platform       Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  name           String
+  parentCourseId Int      @map("parent_course_id")
+  entityName     String?  @map("entity_name")
+  cif            String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  courses AttendanceCourse[]
+
+  @@map("attendance_itineraries")
+}
+
+// Curso Moodle dado de alta en Control Asistencia (antes "registeredCourses").
+// `moodleCourseId` es el id del curso EN MOODLE (no el id de `Course`, que es
+// el modelo de storage/Cursos y Alumnos — Control Asistencia es un dominio
+// aparte, un mismo curso Moodle puede existir en ambos sin relación entre sí).
+model AttendanceCourse {
+  id             String   @id @default(uuid())
+  platformId     String   @map("platform_id")
+  platform       Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  moodleCourseId Int      @map("moodle_course_id")
+  shortname      String   @default("")
+  fullname       String   @default("")
+  entityName     String?  @map("entity_name")
+  cif            String?
+  // URL real de la imagen de portada en Moodle (no la URL ya "armada" del
+  // proxy, a diferencia del original) — el proxy se construye en el momento
+  // de servir la petición, validando que el host siga siendo el de la
+  // Platform asociada.
+  imageSourceUrl String?  @map("image_source_url")
+  startDate      DateTime? @map("start_date")
+  endDate        DateTime? @map("end_date")
+  // Valores por defecto DEL CURSO (se usan si un grupo no tiene su propia
+  // AttendanceGroupRule); los defaults globales de la app están en
+  // AttendanceDefaults y se copian aquí al registrar el curso.
+  minMinutes       Int     @default(170) @map("min_minutes")
+  globalThreshold  Int     @default(80) @map("global_threshold")
+  totalHours       String? @map("total_hours")
+  scheduleTime     String? @map("schedule_time")
+  holidays         String[] @default([])
+  sortOrder        Int     @default(0) @map("sort_order")
+  itineraryId      String? @map("itinerary_id")
+  itinerary        AttendanceItinerary? @relation(fields: [itineraryId], references: [id], onDelete: SetNull)
+  registeredAt     DateTime @default(now()) @map("registered_at")
+
+  groupRules AttendanceGroupRule[]
+  results    AttendanceResult[]
+
+  @@unique([platformId, moodleCourseId])
+  @@map("attendance_courses")
+}
+
+// Regla de asistencia por grupo de Moodle (antes "attendanceSettings").
+// CAMBIO INTENCIONADO respecto al original: la app vieja emparejaba cada
+// alumno con su regla POR NOMBRE de grupo (texto libre), lo que rompía la
+// regla si el grupo se renombraba en Moodle o si dos grupos compartían
+// nombre (ver sección 13 del documento de integración, "limitaciones
+// conocidas"). Aquí se usa `moodleGroupId` (el id numérico real del grupo en
+// Moodle) como clave — groupName se guarda solo para mostrarlo en la UI/Excel,
+// ya no se usa para emparejar.
+model AttendanceGroupRule {
+  id                      String   @id @default(uuid())
+  courseId                String   @map("course_id")
+  course                  AttendanceCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  moodleGroupId           Int      @map("moodle_group_id")
+  groupName               String   @map("group_name")
+  startDate               DateTime @map("start_date")
+  endDate                 DateTime @map("end_date")
+  scheduleTime            String   @map("schedule_time")
+  holidays                String[] @default([])
+  minMinutesPerDay        Int      @map("min_minutes_per_day")
+  globalAttendancePercent Int      @map("global_attendance_percent")
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  @@unique([courseId, moodleGroupId])
+  @@map("attendance_group_rules")
+}
+
+// Resultado de la última sincronización para un alumno de un curso (antes
+// "asistencia"). Se borra y reinserta en cada sincronización (igual que el
+// original), dentro de una transacción Prisma para no dejar el curso sin
+// datos si falla a mitad. `isDemo` del original NO se migra (pedido
+// explícito): esta tabla solo contiene resultados reales de sincronización.
+model AttendanceResult {
+  id            String   @id @default(uuid())
+  courseId      String   @map("course_id")
+  course        AttendanceCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  moodleUserId  Int      @map("moodle_user_id")
+  username      String
+  fullname      String
+  groupName     String   @map("group_name")
+  totalMinutes  Int      @map("total_minutes")
+  processedAt   DateTime @map("processed_at")
+
+  days AttendanceDay[]
+
+  @@unique([courseId, moodleUserId])
+  @@map("attendance_results")
+}
+
+// Un día de actividad de un alumno (antes "asistencia.diasDetalle[]", array
+// anidado en Mongo) — partido en su propia tabla, tal como sugiere la
+// sección 12.5 del documento de integración. `events` se queda como JSON
+// (array de timestamps en ms): no hace falta consultarlo, solo mostrarlo en
+// el modal de detalle de sesiones del informe diario.
+model AttendanceDay {
+  id             String   @id @default(uuid())
+  resultId       String   @map("result_id")
+  result         AttendanceResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  date           DateTime @db.Date
+  minutes        Int
+  firstTimestamp DateTime? @map("first_timestamp")
+  lastTimestamp  DateTime? @map("last_timestamp")
+  events         Json     @default("[]")
+
+  @@unique([resultId, date])
+  @@map("attendance_days")
+}
+
+// Valores globales configurables (antes fijos en el código del original:
+// 170 minutos, 80%, "30H", entidad/CIF por defecto, 30 min de inactividad,
+// 180 días de ventana de logs, texto de bienvenida). Fila única, editable
+// desde una pantalla admin-only — mismo patrón que HostingExtraGbRate.
+model AttendanceDefaults {
+  id                      String @id @default(uuid())
+  defaultEntityName       String @default("FORMACIÓN Y MANTENIMIENTO TÉCNICO S.A.") @map("default_entity_name")
+  defaultCif              String @default("A09326513") @map("default_cif")
+  defaultMinMinutes       Int    @default(170) @map("default_min_minutes")
+  defaultThresholdPercent Int    @default(80) @map("default_threshold_percent")
+  defaultTotalHours       String @default("30H") @map("default_total_hours")
+  defaultScheduleTime     String @default("09:00 - 14:00") @map("default_schedule_time")
+  welcomeMessageTemplate  String @default("Hola! 👋 Bienvenido/a al curso \"{{curso}}\". Ya estás inscrito/a y puedes comenzar tus actividades. ¡Mucho éxito!") @map("welcome_message_template")
+  idleMinutes             Int    @default(30) @map("idle_minutes")
+  logWindowDays           Int    @default(180) @map("log_window_days")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  @@map("attendance_defaults")
 }

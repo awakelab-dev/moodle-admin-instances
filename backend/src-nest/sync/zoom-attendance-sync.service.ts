@@ -51,7 +51,7 @@ function toDate(unixSeconds: number): Date {
  * nocturna completa.
  */
 @Injectable()
-export class AttendanceSyncService {
+export class ZoomAttendanceSyncService {
   private running = new Set<string>();
 
   constructor(private prisma: PrismaService) {}

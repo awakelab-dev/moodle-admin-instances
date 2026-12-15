@@ -4,7 +4,7 @@ import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { SyncProgressService } from './sync-progress.service';
 import { CoursesSyncService } from './courses-sync.service';
-import { AttendanceSyncService } from './attendance-sync.service';
+import { ZoomAttendanceSyncService } from './zoom-attendance-sync.service';
 import { MoodleClient } from './moodle-client.service';
 import { calculateFinancialMetrics, getMonthKey } from '../common/platform-utils';
 import {
@@ -85,7 +85,7 @@ export class SyncService {
     private prisma: PrismaService,
     private progress: SyncProgressService,
     private coursesSyncService: CoursesSyncService,
-    private attendanceSyncService: AttendanceSyncService,
+    private attendanceSyncService: ZoomAttendanceSyncService,
   ) {}
 
   /**

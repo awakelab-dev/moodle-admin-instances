@@ -47,6 +47,29 @@ export class MoodleClient {
     return res.data;
   }
 
+  /**
+   * Igual que call(), pero nunca lanza si Moodle responde con una excepción:
+   * devuelve la respuesta cruda tal cual, para que el llamador pueda mirar
+   * `data.errorcode` (p. ej. el diagnóstico de permisos, que necesita
+   * distinguir "sin permiso" de "parámetros de prueba inválidos, función OK").
+   */
+  async callRaw(wsfunction: string, params: Record<string, any> = {}) {
+    const data = new URLSearchParams({
+      wstoken: this.token,
+      wsfunction,
+      moodlewsrestformat: 'json',
+      ...params,
+    });
+    const res = await axios.post(this.endpoint, data.toString(), {
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': 'Aulacloner-MoodleSync/1.0 (+https://moodle-dashboard.awakelab.world)',
+      },
+      timeout: 8000,
+    });
+    return res.data;
+  }
+
   /** wsfunction: core_course_get_categories. Devuelve el listado plano de categorías de curso (id, name, parent, etc). */
   getCategories() {
     return this.call('core_course_get_categories');

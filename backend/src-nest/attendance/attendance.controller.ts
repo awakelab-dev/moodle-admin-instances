@@ -1,53 +1,537 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
-import { AttendanceService } from './attendance.service';
-import { SyncAttendanceDto } from './dto/sync-attendance.dto';
+import { Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
+import axios from 'axios';
+import { PrismaService } from '../prisma/prisma.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { PublicUser } from '../auth/auth.service';
+import { AttendanceAccessService } from './attendance-access.service';
+import { AttendanceSyncService } from './attendance-sync.service';
+import { AttendanceReportsService } from './attendance-reports.service';
+import { AttendanceEnrolmentService } from './attendance-enrolment.service';
+import { AttendanceDefaultsService } from './attendance-defaults.service';
+import { CreateItineraryDto } from './dto/create-itinerary.dto';
+import { UpdateItineraryDto } from './dto/update-itinerary.dto';
+import { RegisterCourseDto } from './dto/register-course.dto';
+import { UpdateCourseSettingsDto } from './dto/update-course-settings.dto';
+import { UpsertGroupRuleDto } from './dto/upsert-group-rule.dto';
+import { ReorderCoursesDto } from './dto/reorder-courses.dto';
+import { SyncOrderFromMoodleDto } from './dto/sync-order-from-moodle.dto';
+import { BulkEnrolDto } from './dto/bulk-enrol.dto';
+import { CreateConditionalRuleDto } from './dto/create-conditional-rule.dto';
 
-// "Asistencia" (Moodle Insights): sesiones de Zoom y quien estuvo conectado,
-// copiadas de cada Moodle por AttendanceSyncService. Lectura para admin y
-// "limited" (filtrado por plataformas permitidas en el servicio); lanzar una
-// sincronizacion es solo de superadmin, igual que en el resto de la app.
+// Mapeo de roles de la app original a los de Moodle Insights: "admin" ->
+// admin (alta/baja/reordenar de cursos e itinerarios), "viewer" -> admin +
+// limited (consultar, sincronizar, informes, inscripciones). config_viewer
+// no entra a este módulo (solo ve Storage, por diseño existente).
 @Controller('attendance')
-@Roles('admin', 'limited')
 export class AttendanceController {
-  constructor(private attendance: AttendanceService) {}
+  constructor(
+    private prisma: PrismaService,
+    private access: AttendanceAccessService,
+    private sync: AttendanceSyncService,
+    private reports: AttendanceReportsService,
+    private enrolment: AttendanceEnrolmentService,
+    private defaults: AttendanceDefaultsService,
+  ) {}
 
-  @Get('platforms')
-  platforms(@CurrentUser() currentUser: PublicUser) {
-    return this.attendance.listPlatforms(currentUser);
+  // ───────────────────── Itinerarios ─────────────────────
+
+  @Get('itineraries')
+  async listItineraries(@CurrentUser() user: PublicUser) {
+    const permitted = await this.access.permittedPlatformIds(user);
+    return this.prisma.attendanceItinerary.findMany({
+      where: permitted ? { platformId: { in: permitted } } : undefined,
+      orderBy: { createdAt: 'asc' },
+      include: { _count: { select: { courses: true } } },
+    });
   }
 
-  @Get('platforms/:platformId/courses')
-  courses(
-    @CurrentUser() currentUser: PublicUser,
-    @Param('platformId') platformId: string,
-    @Query('from') from?: string,
-    @Query('to') to?: string,
-  ) {
-    return this.attendance.listCourses(currentUser, platformId, from, to);
-  }
-
-  @Get('platforms/:platformId/courses/:courseId')
-  course(
-    @CurrentUser() currentUser: PublicUser,
-    @Param('platformId') platformId: string,
-    @Param('courseId', ParseIntPipe) courseId: number,
-    @Query('from') from?: string,
-    @Query('to') to?: string,
-  ) {
-    return this.attendance.getCourseAttendance(currentUser, platformId, courseId, from, to);
-  }
-
-  @Get('sessions/:sessionId')
-  session(@CurrentUser() currentUser: PublicUser, @Param('sessionId') sessionId: string) {
-    return this.attendance.getSession(currentUser, sessionId);
-  }
-
-  @Post('platforms/:platformId/sync')
+  @Post('itineraries')
   @Roles('admin')
-  sync(@Param('platformId') platformId: string, @Body() body: SyncAttendanceDto) {
-    return this.attendance.syncPlatform(platformId, Boolean(body?.full));
+  async createItinerary(@Body() dto: CreateItineraryDto) {
+    return this.prisma.attendanceItinerary.create({
+      data: { ...dto, parentCourseId: dto.parentCourseId ?? 0 },
+    });
+  }
+
+  @Put('itineraries/:id')
+  @Roles('admin')
+  async updateItinerary(@Param('id') id: string, @Body() dto: UpdateItineraryDto) {
+    return this.prisma.attendanceItinerary.update({ where: { id }, data: dto });
+  }
+
+  @Delete('itineraries/:id')
+  @Roles('admin')
+  async deleteItinerary(@Param('id') id: string) {
+    await this.prisma.attendanceCourse.updateMany({ where: { itineraryId: id }, data: { itineraryId: null } });
+    await this.prisma.attendanceItinerary.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  // ───────────────────── Cursos ─────────────────────
+
+  @Get('courses')
+  async listCourses(@CurrentUser() user: PublicUser, @Query('itineraryId') itineraryId?: string) {
+    const permitted = await this.access.permittedPlatformIds(user);
+    return this.prisma.attendanceCourse.findMany({
+      where: {
+        ...(itineraryId ? { itineraryId } : {}),
+        ...(permitted ? { platformId: { in: permitted } } : {}),
+      },
+      orderBy: { sortOrder: 'asc' },
+    });
+  }
+
+  @Post('courses/register')
+  @Roles('admin')
+  async registerCourse(@Body() dto: RegisterCourseDto, @CurrentUser() user: PublicUser) {
+    await this.access.assertPlatformAllowed(user, dto.platformId);
+    const platform = await this.prisma.platform.findUniqueOrThrow({ where: { id: dto.platformId } });
+    const client = this.access.clientFor(platform);
+
+    // Plan preferido: core_course_get_courses_by_field, porque solo esta
+    // función devuelve `overviewfiles` (imagen oficial del curso, Plan A de
+    // imagen más abajo). Si el token no tiene permiso para ella (como pasa en
+    // la mayoría de tokens de sincronización normales), se cae a
+    // core_course_get_courses filtrando por id — se pierde la posibilidad del
+    // Plan A, pero el registro no falla del todo.
+    let moodleCourse: any = null;
+    try {
+      const resp: any = await client.call('core_course_get_courses_by_field', { field: 'id', value: dto.moodleCourseId });
+      moodleCourse = (resp?.courses && resp.courses[0]) || (Array.isArray(resp) ? resp[0] : null);
+    } catch {
+      // Sin permiso para courses_by_field — se intenta con courses_get_courses más abajo.
+    }
+    if (!moodleCourse) {
+      const allCourses: any[] = (await client.call('core_course_get_courses')) || [];
+      moodleCourse = allCourses.find((c) => Number(c.id) === Number(dto.moodleCourseId)) || null;
+    }
+    if (!moodleCourse) throw new NotFoundException('Curso no encontrado en Moodle, o el token no tiene permiso para verlo.');
+
+    const buildFileUrl = (raw: string) => {
+      let url = raw;
+      if (url.includes('/pluginfile.php') && !url.includes('/webservice/pluginfile.php')) {
+        url = url.replace('/pluginfile.php', '/webservice/pluginfile.php');
+      }
+      return url;
+    };
+
+    // Plan A: imagen oficial subida al curso (overviewfiles — solo disponible
+    // si arriba se pudo usar core_course_get_courses_by_field).
+    let imageSourceUrl: string | null = null;
+    if (moodleCourse.overviewfiles?.length > 0) {
+      imageSourceUrl = buildFileUrl(moodleCourse.overviewfiles[0].fileurl);
+    } else if (moodleCourse.summary?.includes('<img')) {
+      // Plan B: imagen incrustada en el HTML del resumen del curso.
+      const match = moodleCourse.summary.match(/src="([^"]+)"/);
+      if (match) imageSourceUrl = buildFileUrl(match[1]);
+    }
+
+    // Plan C: foto incrustada en el contenido del curso (banner de alguna
+    // sección o módulo). Requiere que el token tenga acceso al curso; si
+    // falla (p. ej. por permisos), se ignora sin romper el registro.
+    if (!imageSourceUrl) {
+      try {
+        const sections: any[] = (await client.call('core_course_get_contents', { courseid: dto.moodleCourseId })) || [];
+        outer: for (const section of sections) {
+          const htmlBlocks = [section.summary, ...(section.modules || []).map((m: any) => m.description)];
+          for (const html of htmlBlocks) {
+            if (html && html.includes('<img')) {
+              const match = html.match(/src="([^"]+)"/);
+              if (match && /\.(png|jpe?g|gif|webp|svg)/i.test(match[1])) {
+                imageSourceUrl = buildFileUrl(match[1]);
+                break outer;
+              }
+            }
+          }
+        }
+      } catch {
+        // Sin permiso para core_course_get_contents — se sigue al Plan D.
+      }
+    }
+
+    // Plan D: imagen que genera Moodle (patrón de colores) como último recurso.
+    if (!imageSourceUrl && moodleCourse.courseimage) {
+      imageSourceUrl = buildFileUrl(moodleCourse.courseimage);
+    }
+
+    const defaults = await this.defaults.get();
+    return this.prisma.attendanceCourse.upsert({
+      where: { platformId_moodleCourseId: { platformId: dto.platformId, moodleCourseId: dto.moodleCourseId } },
+      create: {
+        platformId: dto.platformId,
+        moodleCourseId: dto.moodleCourseId,
+        shortname: moodleCourse.shortname,
+        fullname: moodleCourse.fullname,
+        entityName: dto.entityName,
+        cif: dto.cif,
+        imageSourceUrl,
+        startDate: moodleCourse.startdate ? new Date(moodleCourse.startdate * 1000) : null,
+        endDate: moodleCourse.enddate ? new Date(moodleCourse.enddate * 1000) : null,
+        minMinutes: defaults.defaultMinMinutes,
+        globalThreshold: defaults.defaultThresholdPercent,
+        itineraryId: dto.itineraryId,
+      },
+      update: {
+        shortname: moodleCourse.shortname,
+        fullname: moodleCourse.fullname,
+        entityName: dto.entityName,
+        cif: dto.cif,
+        imageSourceUrl,
+        itineraryId: dto.itineraryId,
+      },
+    });
+  }
+
+  @Put('courses/:id/settings')
+  @Roles('admin')
+  async updateCourseSettings(@Param('id') id: string, @Body() dto: UpdateCourseSettingsDto) {
+    return this.prisma.attendanceCourse.update({ where: { id }, data: dto });
+  }
+
+  @Put('courses/order')
+  @Roles('admin')
+  async reorderCourses(@Body() dto: ReorderCoursesDto) {
+    await Promise.all(dto.orderedCourseIds.map((id, index) => this.prisma.attendanceCourse.update({ where: { id }, data: { sortOrder: index } })));
+    return { ok: true };
+  }
+
+  @Delete('courses/:id')
+  @Roles('admin')
+  async deleteCourse(@Param('id') id: string) {
+    await this.prisma.attendanceCourse.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  // Lee core_course_get_contents del curso padre (el que agrupa el
+  // itinerario en Moodle, vía el plugin "subcourse") y reordena los cursos
+  // registrados según el orden de sus módulos/secciones, emparejando por
+  // shortname al inicio del nombre del módulo o por fullname normalizado.
+  // Puerto directo de server.ts:2352 (handleSyncOrderFromMoodle en el
+  // original); los cursos registrados sin coincidencia van al final.
+  @Post('courses/sync-order-from-moodle')
+  @Roles('admin')
+  async syncOrderFromMoodle(@Body() dto: SyncOrderFromMoodleDto, @CurrentUser() user: PublicUser) {
+    const registered = await this.prisma.attendanceCourse.findMany({
+      where: dto.itineraryId ? { itineraryId: dto.itineraryId } : {},
+      include: { platform: true },
+    });
+    if (registered.length === 0) {
+      throw new NotFoundException('No hay cursos registrados para este itinerario.');
+    }
+
+    const platform = registered[0].platform;
+    await this.access.assertPlatformAllowed(user, platform.id);
+    const client = this.access.clientFor(platform);
+
+    const sections: any[] = (await client.call('core_course_get_contents', { courseid: dto.parentMoodleCourseId })) || [];
+
+    const normalize = (s: string) => (s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const orderedIds: string[] = [];
+    const log: string[] = [];
+
+    for (const section of sections) {
+      for (const mod of section.modules || []) {
+        const modNameNorm = normalize(mod.name);
+        if (!modNameNorm) continue;
+
+        const matched = registered.find((r) => {
+          const sn = normalize(r.shortname);
+          if (sn && modNameNorm.startsWith(sn)) return true;
+          const fn = normalize(r.fullname);
+          if (fn && (modNameNorm.includes(fn) || fn.includes(modNameNorm))) return true;
+          return false;
+        });
+
+        if (matched && !orderedIds.includes(matched.id)) {
+          orderedIds.push(matched.id);
+          log.push(`Sección ${section.section} [${mod.modname}] "${mod.name}" → ${matched.shortname}`);
+        } else if (!matched) {
+          log.push(`Sección ${section.section} [${mod.modname}] "${mod.name}" → SIN COINCIDENCIA`);
+        }
+      }
+    }
+
+    if (orderedIds.length === 0) {
+      throw new NotFoundException('No se encontraron coincidencias entre los módulos del curso padre y los cursos registrados.');
+    }
+
+    let applied = 0;
+    for (let i = 0; i < orderedIds.length; i++) {
+      await this.prisma.attendanceCourse.update({ where: { id: orderedIds[i] }, data: { sortOrder: i } });
+      applied++;
+    }
+    const remaining = registered.filter((r) => !orderedIds.includes(r.id));
+    for (let i = 0; i < remaining.length; i++) {
+      await this.prisma.attendanceCourse.update({ where: { id: remaining[i].id }, data: { sortOrder: orderedIds.length + i } });
+    }
+
+    return { ok: true, applied, log, message: `${applied} cursos reordenados desde Moodle` };
+  }
+
+  // ───────────────────── Reglas de grupo + calendario ─────────────────────
+
+  @Roles('admin', 'limited')
+  @Get('courses/:courseId/groups')
+  async listMoodleGroups(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
+    const course = await this.access.getPlatformForCourse(courseId);
+    await this.access.assertPlatformAllowed(user, course.platformId);
+    const client = this.access.clientFor(course.platform);
+    // Puerto de server.ts:1925-1980: el original usa axios directo y trata
+    // cualquier respuesta que no sea un array (p. ej. una excepción de
+    // permisos de Moodle) como "sin grupos", sin romper la pantalla.
+    // MoodleClient.call() sí lanza en ese caso, así que aquí se atrapa para
+    // igualar ese comportamiento en vez de devolver un 500 al frontend.
+    let allGroups: any[];
+    try {
+      allGroups = (await client.call('core_group_get_course_groups', { courseid: course.moodleCourseId })) || [];
+    } catch {
+      return [];
+    }
+    if (allGroups.length === 0) return allGroups;
+
+    // Puerto de server.ts:1980-2003: solo se devuelven grupos con al menos un
+    // alumno matriculado (un grupo vacío no sirve para asignarle una regla de
+    // asistencia). Si la llamada de miembros falla, se devuelven todos sin
+    // filtrar en vez de romper la pantalla.
+    try {
+      const memberParams: Record<string, any> = {};
+      allGroups.forEach((g: any, i: number) => { memberParams[`groupids[${i}]`] = g.id; });
+      const membersByGroup: any[] = (await client.call('core_group_get_group_members', memberParams)) || [];
+      const groupsWithMembers = new Set<number>();
+      for (const m of membersByGroup) {
+        if (Array.isArray(m.userids) && m.userids.length > 0) groupsWithMembers.add(Number(m.groupid));
+      }
+      return allGroups.filter((g: any) => groupsWithMembers.has(Number(g.id)));
+    } catch {
+      return allGroups;
+    }
+  }
+
+  @Roles('admin', 'limited')
+  @Get('courses/:courseId/group-rules')
+  async listGroupRules(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
+    const course = await this.access.getPlatformForCourse(courseId);
+    await this.access.assertPlatformAllowed(user, course.platformId);
+    return this.prisma.attendanceGroupRule.findMany({ where: { courseId } });
+  }
+
+  @Roles('admin', 'limited')
+  @Put('courses/:courseId/group-rules')
+  async upsertGroupRule(@Param('courseId') courseId: string, @Body() dto: UpsertGroupRuleDto, @CurrentUser() user: PublicUser) {
+    const course = await this.access.getPlatformForCourse(courseId);
+    await this.access.assertPlatformAllowed(user, course.platformId);
+    return this.prisma.attendanceGroupRule.upsert({
+      where: { courseId_moodleGroupId: { courseId, moodleGroupId: dto.moodleGroupId } },
+      create: { courseId, ...dto },
+      update: dto,
+    });
+  }
+
+  @Roles('admin', 'limited')
+  @Delete('courses/:courseId/group-rules/:moodleGroupId')
+  async deleteGroupRule(@Param('courseId') courseId: string, @Param('moodleGroupId', ParseIntPipe) moodleGroupId: number, @CurrentUser() user: PublicUser) {
+    const course = await this.access.getPlatformForCourse(courseId);
+    await this.access.assertPlatformAllowed(user, course.platformId);
+    const existing = await this.prisma.attendanceGroupRule.findUnique({ where: { courseId_moodleGroupId: { courseId, moodleGroupId } } });
+    if (!existing) throw new NotFoundException('No existe una regla de asistencia para ese grupo.');
+    await this.prisma.attendanceGroupRule.delete({ where: { courseId_moodleGroupId: { courseId, moodleGroupId } } });
+    return { ok: true };
+  }
+
+  // ───────────────────── Sincronización ─────────────────────
+
+  @Roles('admin', 'limited')
+  @Post('courses/:courseId/sync')
+  async syncCourse(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
+    return this.sync.syncCourse(courseId, user);
+  }
+
+  @Roles('admin', 'limited')
+  @Get('courses/:courseId/diagnostics')
+  async diagnostics(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
+    const course = await this.access.getPlatformForCourse(courseId);
+    await this.access.assertPlatformAllowed(user, course.platformId);
+    const client = this.access.clientFor(course.platform);
+
+    // Puerto literal de server.ts:3081-3146 (probe + clasificación por
+    // errorcode): "invalidparameter"/"missingparam" y
+    // "invalidrecord"/"dml_missing_record_exception" significan que la
+    // función SÍ está disponible (solo falló el dato de prueba, vacío o
+    // inexistente a propósito); solo "accessexception"/"nopermissions" (o
+    // cualquier otro código) cuentan como función no disponible.
+    const probe = async (label: string, wsfunction: string, params: Record<string, any> = {}) => {
+      try {
+        const data: any = await client.callRaw(wsfunction, params);
+        if (data && data.exception) {
+          if (data.errorcode === 'invalidparameter' || data.errorcode === 'missingparam') {
+            return { ok: true, detail: 'Función accesible (error de parámetros esperado en prueba)' };
+          }
+          if (data.errorcode === 'invalidrecord' || data.errorcode === 'dml_missing_record_exception') {
+            return { ok: true, detail: 'Función accesible (registro de prueba no existe, normal)' };
+          }
+          if (data.errorcode === 'accessexception' || data.errorcode === 'nopermissions') {
+            return { ok: false, detail: `Sin permiso: ${data.message}` };
+          }
+          return { ok: false, detail: `Error Moodle [${data.errorcode}]: ${data.message}` };
+        }
+        return { ok: true, detail: 'Función accesible y responde correctamente' };
+      } catch (e: any) {
+        return { ok: false, detail: `Error de red: ${e?.message || 'desconocido'}` };
+      }
+    };
+
+    const results: Record<string, { ok: boolean; detail: string }> = {};
+    results['core_enrol_get_enrolled_users'] = await probe('core_enrol_get_enrolled_users', 'core_enrol_get_enrolled_users', { courseid: course.moodleCourseId });
+    results['enrol_manual_enrol_users'] = await probe('enrol_manual_enrol_users', 'enrol_manual_enrol_users', {});
+    results['core_group_get_course_groups'] = await probe('core_group_get_course_groups', 'core_group_get_course_groups', { courseid: course.moodleCourseId });
+    results['core_group_get_group_members'] = await probe('core_group_get_group_members', 'core_group_get_group_members', { 'groupids[0]': 0 });
+    results['core_message_send_instant_messages'] = await probe('core_message_send_instant_messages', 'core_message_send_instant_messages', {});
+    results['enrol_courseapproval_get_instances'] = await probe('enrol_courseapproval_get_instances', 'enrol_courseapproval_get_instances', { courseid: course.moodleCourseId });
+    results['enrol_courseapproval_add_instance'] = await probe('enrol_courseapproval_add_instance', 'enrol_courseapproval_add_instance', {});
+    results['enrol_courseapproval_delete_instance'] = await probe('enrol_courseapproval_delete_instance', 'enrol_courseapproval_delete_instance', {});
+    results['core_group_create_groups'] = await probe('core_group_create_groups', 'core_group_create_groups', {});
+    results['core_group_add_group_members'] = await probe('core_group_add_group_members', 'core_group_add_group_members', {});
+    // Funciones propias de este puerto (no estaban en el diagnóstico del
+    // original, pero sí las usa el módulo): el original solo las llamaba
+    // directamente en registerCourse/sync y fallaba ahí si faltaban. Probarlas
+    // aquí permite detectar el problema antes de intentar registrar un curso.
+    results['core_course_get_courses_by_field'] = await probe('core_course_get_courses_by_field', 'core_course_get_courses_by_field', { field: 'id', value: course.moodleCourseId });
+    results['core_course_get_contents'] = await probe('core_course_get_contents', 'core_course_get_contents', { courseid: course.moodleCourseId });
+    results['core_reportbuilder_retrieve_report'] = await probe('core_reportbuilder_retrieve_report', 'core_reportbuilder_retrieve_report', { reportid: course.platform.attendanceReportBuilderId ?? 0, perpage: 1 });
+    results['local_wsgetlog_get_logs'] = await probe('local_wsgetlog_get_logs', 'local_wsgetlog_get_logs', { courseid: course.moodleCourseId, since: 0, until: 0, userid: 0, limit: 1 });
+
+    const entries = Object.entries(results);
+    const passing = entries.filter(([, r]) => r.ok).length;
+    const failing = entries.filter(([, r]) => !r.ok);
+    const summary = `${passing}/${entries.length} funciones OK${failing.length ? ' — ' + failing.map(([k]) => k).join(', ') + ' fallaron' : ''}`;
+
+    return { ok: failing.length === 0, summary, results };
+  }
+
+  // ───────────────────── Informes ─────────────────────
+
+  @Roles('admin', 'limited')
+  @Get('courses/:courseId/reports/weekly')
+  async weeklyReport(
+    @Param('courseId') courseId: string,
+    @Query('startDate') startDate: string,
+    @Query('endDate') endDate: string,
+    @Query('groupId') groupId: string | undefined,
+    @Query('userQuery') userQuery: string | undefined,
+    @Query('format') format: string | undefined,
+    @CurrentUser() user: PublicUser,
+    @Res() res: Response,
+  ) {
+    const gid = groupId ? Number(groupId) : undefined;
+    if (format === 'xlsx') {
+      const { buffer, filename } = await this.reports.weeklyExcel(courseId, user, startDate, endDate, gid, userQuery);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename=${filename}`);
+      return res.send(buffer);
+    }
+    const data = await this.reports.weeklyPreview(courseId, user, startDate, endDate, gid, userQuery);
+    return res.json({ ok: true, data });
+  }
+
+  @Roles('admin', 'limited')
+  @Get('courses/:courseId/reports/daily')
+  async dailyReport(
+    @Param('courseId') courseId: string,
+    @Query('date') date: string,
+    @Query('groupId') groupId: string | undefined,
+    @Query('userQuery') userQuery: string | undefined,
+    @Query('format') format: string | undefined,
+    @CurrentUser() user: PublicUser,
+    @Res() res: Response,
+  ) {
+    const gid = groupId ? Number(groupId) : undefined;
+    if (format === 'xlsx') {
+      const { buffer, filename } = await this.reports.dailyExcel(courseId, user, date, gid, userQuery);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename=${filename}`);
+      return res.send(buffer);
+    }
+    const data = await this.reports.dailyPreview(courseId, user, date, gid, userQuery);
+    return res.json({ ok: true, data });
+  }
+
+  // ───────────────────── Inscripción masiva/condicional ─────────────────────
+
+  @Roles('admin', 'limited')
+  @Get('platforms/:platformId/moodle-courses')
+  async moodleCourses(@Param('platformId') platformId: string, @CurrentUser() user: PublicUser) {
+    return this.enrolment.listMoodleCourses(platformId, user);
+  }
+
+  @Roles('admin', 'limited')
+  @Get('platforms/:platformId/moodle-courses/:moodleCourseId/users')
+  async moodleEnrolledUsers(@Param('platformId') platformId: string, @Param('moodleCourseId', ParseIntPipe) moodleCourseId: number, @CurrentUser() user: PublicUser) {
+    return this.enrolment.listEnrolledUsers(platformId, moodleCourseId, user);
+  }
+
+  @Roles('admin', 'limited')
+  @Post('platforms/:platformId/bulk-enrol')
+  async bulkEnrol(@Param('platformId') platformId: string, @Body() dto: BulkEnrolDto, @CurrentUser() user: PublicUser) {
+    return this.enrolment.bulkEnrol(platformId, dto, user);
+  }
+
+  @Roles('admin', 'limited')
+  @Get('platforms/:platformId/conditional-rules/:moodleCourseId')
+  async conditionalRules(@Param('platformId') platformId: string, @Param('moodleCourseId', ParseIntPipe) moodleCourseId: number, @CurrentUser() user: PublicUser) {
+    return this.enrolment.listConditionalRules(platformId, moodleCourseId, user);
+  }
+
+  @Roles('admin', 'limited')
+  @Post('platforms/:platformId/conditional-rules')
+  async createConditionalRule(@Param('platformId') platformId: string, @Body() dto: CreateConditionalRuleDto, @CurrentUser() user: PublicUser) {
+    return this.enrolment.createConditionalRule(platformId, dto, user);
+  }
+
+  @Roles('admin', 'limited')
+  @Delete('platforms/:platformId/conditional-rules/:instanceId')
+  async deleteConditionalRule(@Param('platformId') platformId: string, @Param('instanceId', ParseIntPipe) instanceId: number, @CurrentUser() user: PublicUser) {
+    return this.enrolment.deleteConditionalRule(platformId, instanceId, user);
+  }
+
+  // ───────────────────── Config global (admin-only) ─────────────────────
+
+  @Roles('admin')
+  @Get('defaults')
+  async getDefaults() {
+    return this.defaults.get();
+  }
+
+  @Roles('admin')
+  @Put('defaults')
+  async updateDefaults(@Body() dto: Record<string, any>) {
+    return this.defaults.update(dto);
+  }
+
+  // ───────────────────── Proxy de imágenes de curso ─────────────────────
+  // A diferencia del original (SSRF: cualquier URL), solo permite proxyar
+  // imágenes cuyo host coincida con el `url` de una Platform configurada.
+  @Roles('admin', 'limited')
+  @Get('image-proxy')
+  async proxyImage(@Query('courseId') courseId: string, @CurrentUser() user: PublicUser, @Res() res: Response) {
+    const course = await this.access.getPlatformForCourse(courseId);
+    await this.access.assertPlatformAllowed(user, course.platformId);
+    if (!course.imageSourceUrl) throw new NotFoundException('Este curso no tiene imagen.');
+
+    const platformHost = new URL(course.platform.url).host;
+    const imageHost = new URL(course.imageSourceUrl).host;
+    if (imageHost !== platformHost) {
+      throw new ForbiddenException('La imagen no pertenece a la plataforma configurada.');
+    }
+
+    const token = course.platform.attendanceToken || course.platform.token;
+    const sep = course.imageSourceUrl.includes('?') ? '&' : '?';
+    const finalUrl = course.imageSourceUrl.includes('token=') ? course.imageSourceUrl : `${course.imageSourceUrl}${sep}token=${token}`;
+
+    const response = await axios.get(finalUrl, { responseType: 'arraybuffer', timeout: 8000 });
+    res.setHeader('Content-Type', response.headers['content-type'] || 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(response.data);
   }
 }

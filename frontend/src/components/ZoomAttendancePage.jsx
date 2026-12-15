@@ -1,4 +1,4 @@
-// Página "Asistencia" (Moodle Insights): asistencia a las sesiones de Zoom
+// Página "Asistencia Zoom" (Moodle Insights): asistencia a las sesiones de Zoom
 // de cada curso. Los datos los registra mod_zoom en cada Moodle (informe de
 // participantes de Zoom) y se copian aquí con el plugin
 // local_insightsattendance — ver AttendanceSyncService en el backend. Tres
@@ -7,11 +7,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Download } from 'lucide-react';
 import {
-  getAttendancePlatforms,
-  getAttendanceCourses,
-  getCourseAttendance,
-  getAttendanceSession,
-  syncAttendance,
+  getZoomAttendancePlatforms,
+  getZoomAttendanceCourses,
+  getZoomCourseAttendance,
+  getZoomAttendanceSession,
+  syncZoomAttendance,
 } from '../api';
 import { formatPlatformDisplayName } from '@/lib/utils';
 import { downloadXlsx } from '@/lib/excel';
@@ -82,7 +82,7 @@ function roleLabel(roles) {
   return roles.join(', ');
 }
 
-export default function AttendancePage({ userRole }) {
+export default function ZoomAttendancePage({ userRole }) {
   const isAdmin = userRole === 'admin';
   const [platforms, setPlatforms] = useState([]);
   const [platformId, setPlatformId] = useState('');
@@ -103,7 +103,7 @@ export default function AttendancePage({ userRole }) {
   }
 
   function loadPlatforms(keepSelection = true) {
-    return getAttendancePlatforms()
+    return getZoomAttendancePlatforms()
       .then((data) => {
         const sorted = [...data].sort(
           (a, b) =>
@@ -136,7 +136,7 @@ export default function AttendancePage({ userRole }) {
     if (!platformId) return;
     setSyncing(true);
     try {
-      const r = await syncAttendance(platformId, full);
+      const r = await syncZoomAttendance(platformId, full);
       if (r.status === 'ok') {
         flash(`Asistencia sincronizada: ${r.sessionsAdded} sesiones nuevas, ${r.participantsAdded} registros de conexión.`);
       } else if (r.status === 'plugin_missing') {
@@ -167,7 +167,7 @@ export default function AttendancePage({ userRole }) {
       <div className="config-header">
         <div>
           <p className="eyebrow">Moodle Insights</p>
-          <h2 className="card-title section-title">Asistencia</h2>
+          <h2 className="card-title section-title">Asistencia Zoom</h2>
           <p className="panel-description">
             Asistencia a las sesiones de Zoom, tal como la registra cada Moodle con el informe de
             participantes de Zoom. Se actualiza cada noche con la sincronización (solo plataformas con
@@ -314,7 +314,7 @@ function CoursesList({ platformId, filters, onOpen, flash }) {
   const [search, setSearch] = useState('');
 
   useEffect(() => {
-    getAttendanceCourses(platformId, filters)
+    getZoomAttendanceCourses(platformId, filters)
       .then(setCourses)
       .catch((err) => {
         flash(err.message, 'error');
@@ -378,7 +378,7 @@ function CourseSheet({ platformId, course, filters, threshold, hideShort, onOpen
   const [showOthers, setShowOthers] = useState(false);
 
   useEffect(() => {
-    getCourseAttendance(platformId, course.courseId, filters)
+    getZoomCourseAttendance(platformId, course.courseId, filters)
       .then(setData)
       .catch((err) => flash(err.message, 'error'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -559,7 +559,7 @@ function SessionDetail({ sessionId, threshold, flash }) {
   const [data, setData] = useState(null);
 
   useEffect(() => {
-    getAttendanceSession(sessionId)
+    getZoomAttendanceSession(sessionId)
       .then(setData)
       .catch((err) => flash(err.message, 'error'));
     // eslint-disable-next-line react-hooks/exhaustive-deps

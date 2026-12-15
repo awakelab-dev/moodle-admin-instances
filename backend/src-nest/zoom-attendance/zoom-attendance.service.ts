@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
-import { AttendanceSyncService } from '../sync/attendance-sync.service';
+import { ZoomAttendanceSyncService } from '../sync/zoom-attendance-sync.service';
 import type { PublicUser } from '../auth/auth.service';
 
 type Segment = { joinTime: Date; leaveTime: Date };
@@ -59,15 +59,15 @@ function parseDate(value?: string): Date | undefined {
 
 /**
  * Lecturas de "Asistencia" (Moodle Insights). Todo sale de Postgres (lo que
- * copio AttendanceSyncService), nunca de Moodle en vivo, y con el mismo
+ * copio ZoomAttendanceSyncService), nunca de Moodle en vivo, y con el mismo
  * filtrado de plataformas permitidas que el resto de Insights.
  */
 @Injectable()
-export class AttendanceService {
+export class ZoomAttendanceService {
   constructor(
     private prisma: PrismaService,
     private usersService: UsersService,
-    private attendanceSync: AttendanceSyncService,
+    private attendanceSync: ZoomAttendanceSyncService,
   ) {}
 
   private async assertPlatformAccess(currentUser: PublicUser, platformId: string) {

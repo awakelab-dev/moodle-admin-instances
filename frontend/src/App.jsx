@@ -3,7 +3,7 @@
 // vistas (sin react-router, solo estado local `view`) y el sidebar con sus
 // tres categorías colapsables.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog, CalendarCheck } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog, CalendarCheck, FileSpreadsheet, Video } from 'lucide-react';
 import {
   clearAuthSession,
   getCurrentUser,
@@ -26,7 +26,7 @@ const HistoricoConsumosPage = lazy(() => import('./components/HistoricoConsumosP
 const MargenesPage = lazy(() => import('./components/MargenesPage'));
 const InsightsPage = lazy(() => import('./components/InsightsPage'));
 const CoursesStudentsPage = lazy(() => import('./components/CoursesStudentsPage'));
-const AttendancePage = lazy(() => import('./components/AttendancePage'));
+const ZoomAttendancePage = lazy(() => import('./components/ZoomAttendancePage'));
 const NotificationsPage = lazy(() => import('./components/NotificationsPage'));
 const ScormPage = lazy(() => import('./components/ScormPage'));
 const SecurityPage = lazy(() => import('./components/SecurityPage'));
@@ -34,6 +34,9 @@ const ConfigPage = lazy(() => import('./components/ConfigPage'));
 const UsersPage = lazy(() => import('./components/UsersPage'));
 const PlansPage = lazy(() => import('./components/PlansPage'));
 const AccountPage = lazy(() => import('./components/AccountPage'));
+const ItinerariosCursosPage = lazy(() => import('./components/attendance/ItinerariosCursosPage'));
+const ReportesAsistenciaPage = lazy(() => import('./components/attendance/ReportesAsistenciaPage'));
+const CursoDetallePage = lazy(() => import('./components/attendance/CursoDetallePage'));
 const ROLE_LABELS = {
   admin: 'Acceso total',
   limited: 'Sin sincronización',
@@ -58,6 +61,8 @@ export default function App() {
   const [storageNavExpanded, setStorageNavExpanded] = useState(true);
   const [insightsNavExpanded, setInsightsNavExpanded] = useState(true);
   const [toolsNavExpanded, setToolsNavExpanded] = useState(true);
+  const [attendanceNavExpanded, setAttendanceNavExpanded] = useState(true);
+  const [selectedAttendanceCourse, setSelectedAttendanceCourse] = useState(null);
   const [configNavExpanded, setConfigNavExpanded] = useState(true);
   // Tema claro de toda la app (Dashboard, Cursos y Alumnos, Storage,
   // Configuración, Usuarios). Preferencia por navegador (no por
@@ -285,7 +290,24 @@ export default function App() {
       />
     ),
     'courses-students': <CoursesStudentsPage />,
-    attendance: <AttendancePage userRole={currentUserRole} />,
+    'zoom-attendance': <ZoomAttendancePage userRole={currentUserRole} />,
+    'asistencia-cursos': (
+      <ItinerariosCursosPage
+        userRole={currentUserRole}
+        onOpenCourse={(course) => {
+          setSelectedAttendanceCourse(course);
+          setView('asistencia-curso-detalle');
+        }}
+      />
+    ),
+    'asistencia-curso-detalle': (
+      <CursoDetallePage
+        course={selectedAttendanceCourse}
+        userRole={currentUserRole}
+        onBack={() => setView('asistencia-cursos')}
+      />
+    ),
+    'asistencia-reportes': <ReportesAsistenciaPage initialCourse={selectedAttendanceCourse} />,
     notifications: <NotificationsPage />,
     scorm: <ScormPage />,
     security: <SecurityPage />,
@@ -430,11 +452,11 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className={`sidebar-nav-item ${resolvedView === 'attendance' ? 'active' : ''}`}
-                onClick={() => setView('attendance')}
+                className={`sidebar-nav-item ${resolvedView === 'zoom-attendance' ? 'active' : ''}`}
+                onClick={() => setView('zoom-attendance')}
               >
-                <CalendarCheck size={16} />
-                Asistencia
+                <Video size={16} />
+                Asistencia Zoom
               </button>
               {isAdmin && (
                 <button
@@ -447,6 +469,44 @@ export default function App() {
                 </button>
               )}
             </div>
+          )}
+
+          {!isConfigViewer && (
+            <>
+              <button
+                type="button"
+                className="sidebar-nav-category"
+                onClick={() => setAttendanceNavExpanded((prev) => !prev)}
+                aria-expanded={attendanceNavExpanded}
+              >
+                <span>Control Asistencia</span>
+                <ChevronDown
+                  size={16}
+                  className={`sidebar-nav-chevron ${attendanceNavExpanded ? '' : 'is-collapsed'}`}
+                />
+              </button>
+
+              {attendanceNavExpanded && (
+                <div className="sidebar-nav-group">
+                  <button
+                    type="button"
+                    className={`sidebar-nav-item ${resolvedView === 'asistencia-cursos' || resolvedView === 'asistencia-curso-detalle' ? 'active' : ''}`}
+                    onClick={() => setView('asistencia-cursos')}
+                  >
+                    <CalendarCheck size={16} />
+                    Itinerarios y Cursos
+                  </button>
+                  <button
+                    type="button"
+                    className={`sidebar-nav-item ${resolvedView === 'asistencia-reportes' ? 'active' : ''}`}
+                    onClick={() => setView('asistencia-reportes')}
+                  >
+                    <FileSpreadsheet size={16} />
+                    Informes
+                  </button>
+                </div>
+              )}
+            </>
           )}
 
           {isAdmin && (

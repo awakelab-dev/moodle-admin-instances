@@ -27,6 +27,7 @@ const EMPTY_FORM = {
   name: '',
   url: '',
   token: '',
+  attendanceToken: '',
   provider: '',
   cif: '',
   clientName: '',
@@ -303,6 +304,7 @@ export default function ConfigPage() {
       name: p.name,
       url: p.url,
       token: '',
+      attendanceToken: '',
       provider: p.provider || '',
       cif: p.cif || '',
       clientName: p.clientName || '',
@@ -332,6 +334,7 @@ export default function ConfigPage() {
         };
 
         if (form.token) payload.token = form.token;
+        if (form.attendanceToken) payload.attendanceToken = form.attendanceToken;
 
         await updatePlatform(editingId, payload);
         flash('Plataforma actualizada.');
@@ -516,6 +519,25 @@ export default function ConfigPage() {
                 onChange={(e) => setForm({ ...form, token: e.target.value })}
               />
             </div>
+            <div className="grid gap-1.5 col-span-2 max-[720px]:col-span-1">
+              <Label>
+                Token de Control Asistencia <span className="form-hint">(opcional)</span>
+                {editingId !== null && (
+                  <span className="form-hint"> (dejar vacío para mantener el actual)</span>
+                )}
+              </Label>
+              <Input
+                type="password"
+                placeholder="Solo si esta plataforma usa Control Asistencia..."
+                autoComplete="new-password"
+                value={form.attendanceToken}
+                onChange={(e) => setForm({ ...form, attendanceToken: e.target.value })}
+              />
+              <span className="form-hint">
+                Token separado con permisos de matrícula/grupos/mensajes y local_wsgetlog. Si se
+                deja vacío, Control Asistencia usa el Token WS normal.
+              </span>
+            </div>
             <div className="grid gap-1.5">
               <Label>Proveedor <span className="form-hint">(opcional)</span></Label>
               <Input
@@ -656,6 +678,9 @@ export default function ConfigPage() {
                 </div>
                 <div className="platform-url">{p.url}</div>
                 <div className="platform-token">Token: {p.token}</div>
+                {p.hasAttendanceToken && (
+                  <div className="platform-token">Token Asistencia: {p.attendanceToken}</div>
+                )}
                 <div className="platform-toggle-row flex items-center gap-2.5">
                   <Switch
                     id={`platform-active-${p.id}`}

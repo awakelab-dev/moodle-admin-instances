@@ -3,7 +3,7 @@ import { SyncController } from './sync.controller';
 import { SyncService } from './sync.service';
 import { SyncProgressService } from './sync-progress.service';
 import { CoursesSyncService } from './courses-sync.service';
-import { AttendanceSyncService } from './attendance-sync.service';
+import { ZoomAttendanceSyncService } from './zoom-attendance-sync.service';
 
 /**
  * Agrupa todo lo relacionado con la sincronización de plataformas Moodle:
@@ -13,7 +13,7 @@ import { AttendanceSyncService } from './attendance-sync.service';
  */
 @Module({
   controllers: [SyncController],
-  providers: [SyncService, SyncProgressService, CoursesSyncService, AttendanceSyncService],
-  exports: [SyncProgressService, SyncService, CoursesSyncService, AttendanceSyncService],
+  providers: [SyncService, SyncProgressService, CoursesSyncService, ZoomAttendanceSyncService],
+  exports: [SyncProgressService, SyncService, CoursesSyncService, ZoomAttendanceSyncService],
 })
 export class SyncModule {}

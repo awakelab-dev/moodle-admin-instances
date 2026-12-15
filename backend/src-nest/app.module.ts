@@ -13,6 +13,7 @@ import { ScormModule } from './scorm/scorm.module';
 import { SecurityModule } from './security/security.module';
 import { HostingPlansModule } from './hosting-plans/hosting-plans.module';
 import { AttendanceModule } from './attendance/attendance.module';
+import { ZoomAttendanceModule } from './zoom-attendance/zoom-attendance.module';
 import { ExternalApiModule } from './external-api/external-api.module';
 import { AuthGuard } from './common/guards/auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
@@ -39,6 +40,7 @@ import { AppController } from './app.controller';
     SecurityModule,
     HostingPlansModule,
     AttendanceModule,
+    ZoomAttendanceModule,
     ExternalApiModule,
   ],
   controllers: [AppController],

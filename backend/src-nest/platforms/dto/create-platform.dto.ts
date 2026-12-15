@@ -16,6 +16,15 @@ export class CreatePlatformDto {
   @MinLength(1)
   token: string;
 
+  // Token separado, solo para Control Asistencia (matricula, grupos,
+  // mensajes, local_wsgetlog). Si no se indica, ese módulo usa `token`.
+  // Deliberadamente no se amplían los permisos del token normal: así un
+  // fallo en Control Asistencia no gana alcance de escritura sobre el resto
+  // de Moodle Insights.
+  @IsOptional()
+  @IsString()
+  attendanceToken?: string;
+
   @IsOptional()
   @IsNumber()
   @Min(0)

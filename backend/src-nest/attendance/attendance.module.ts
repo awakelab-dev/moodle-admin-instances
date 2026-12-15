@@ -1,15 +1,15 @@
 import { Module } from '@nestjs/common';
-import { AttendanceController } from './attendance.controller';
-import { AttendanceService } from './attendance.service';
 import { UsersModule } from '../users/users.module';
-import { SyncModule } from '../sync/sync.module';
+import { AttendanceController } from './attendance.controller';
+import { AttendanceAccessService } from './attendance-access.service';
+import { AttendanceSyncService } from './attendance-sync.service';
+import { AttendanceReportsService } from './attendance-reports.service';
+import { AttendanceEnrolmentService } from './attendance-enrolment.service';
+import { AttendanceDefaultsService } from './attendance-defaults.service';
 
-// "Asistencia" (Moodle Insights). La copia desde Moodle vive en SyncModule
-// (AttendanceSyncService), porque tambien corre dentro de la sincronizacion
-// nocturna; aqui solo las lecturas y el disparo manual.
 @Module({
-  imports: [UsersModule, SyncModule],
+  imports: [UsersModule],
   controllers: [AttendanceController],
-  providers: [AttendanceService],
+  providers: [AttendanceAccessService, AttendanceSyncService, AttendanceReportsService, AttendanceEnrolmentService, AttendanceDefaultsService],
 })
 export class AttendanceModule {}
