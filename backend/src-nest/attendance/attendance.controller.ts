@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import axios from 'axios';
 import { PrismaService } from '../prisma/prisma.service';
@@ -19,12 +19,14 @@ import { ReorderCoursesDto } from './dto/reorder-courses.dto';
 import { SyncOrderFromMoodleDto } from './dto/sync-order-from-moodle.dto';
 import { BulkEnrolDto } from './dto/bulk-enrol.dto';
 import { CreateConditionalRuleDto } from './dto/create-conditional-rule.dto';
+import { AttendanceWriteGuard } from './attendance-write.guard';
 
 // Mapeo de roles de la app original a los de Moodle Insights: "admin" ->
 // admin (alta/baja/reordenar de cursos e itinerarios), "viewer" -> admin +
 // limited (consultar, sincronizar, informes, inscripciones). config_viewer
 // no entra a este módulo (solo ve Storage, por diseño existente).
 @Controller('attendance')
+@UseGuards(AttendanceWriteGuard)
 export class AttendanceController {
   constructor(
     private prisma: PrismaService,
