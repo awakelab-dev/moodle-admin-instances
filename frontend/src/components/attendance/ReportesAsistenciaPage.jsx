@@ -3,7 +3,7 @@
 // descarga en el mismo formato Excel que la app original.
 import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
-import { getAttendanceCourses, getAttendanceWeeklyReport, getAttendanceDailyReport, downloadAttendanceWeeklyExcel, downloadAttendanceDailyExcel, getAttendanceMoodleGroups } from '../../api';
+import { getAttendanceCourses, getAttendanceWeeklyReport, getAttendanceDailyReport, downloadAttendanceWeeklyExcel, downloadAttendanceDailyExcel, getAttendanceMoodleGroups, getAttendanceActivityRange } from '../../api';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,6 +25,11 @@ function fridayOf(mondayStr) {
   const d = new Date(mondayStr + 'T12:00:00');
   d.setDate(d.getDate() + 4);
   return d.toISOString().slice(0, 10);
+}
+
+function formatEs(isoDate) {
+  const [y, m, d] = isoDate.split('-');
+  return `${d}/${m}/${y}`;
 }
 
 export default function ReportesAsistenciaPage({ initialCourse, embedded = false }) {
@@ -49,6 +54,7 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
   const [dailyRows, setDailyRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState(null);
+  const [activityRange, setActivityRange] = useState(null);
 
   useEffect(() => {
     if (embedded) return;
@@ -58,10 +64,12 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
   useEffect(() => {
     if (!courseId) {
       setGroups([]);
+      setActivityRange(null);
       return;
     }
     setGroupId('');
     getAttendanceMoodleGroups(courseId).then(setGroups).catch(() => setGroups([]));
+    getAttendanceActivityRange(courseId).then(setActivityRange).catch(() => setActivityRange(null));
   }, [courseId]);
 
   useEffect(() => {
@@ -132,6 +140,16 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
         </div>
       )}
 
+      {courseId && activityRange && (
+        activityRange.firstDate ? (
+          <p className="asis-hint">
+            Actividad sincronizada entre el {formatEs(activityRange.firstDate)} y el {formatEs(activityRange.lastDate)}. Elige fechas dentro de ese rango para ver datos.
+          </p>
+        ) : (
+          <p className="asis-hint">Este curso aún no tiene minutos de asistencia sincronizados — pulsa "Sincronizar" en la tarjeta del curso primero.</p>
+        )
+      )}
+
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="weekly">Semanal</TabsTrigger>
@@ -142,7 +160,18 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
           <div className="asis-toolbar">
             <div>
               <Label>Desde (lunes)</Label>
-              <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+              <Input
+                type="date"
+                value={startDate}
+                onChange={(e) => {
+                  const newStart = e.target.value;
+                  setStartDate(newStart);
+                  // El informe solo admite una semana: al cambiar el inicio,
+                  // recoloca el fin en el viernes de esa misma semana para
+                  // que no quede un rango de varias semanas por error.
+                  setEndDate(fridayOf(mondayOf(newStart)));
+                }}
+              />
             </div>
             <div>
               <Label>Hasta (viernes)</Label>

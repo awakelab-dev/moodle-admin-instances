@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import axios from 'axios';
 import { PrismaService } from '../prisma/prisma.service';
@@ -420,6 +420,26 @@ export class AttendanceController {
     return { ok: failing.length === 0, summary, results };
   }
 
+  @Roles('admin', 'limited')
+  @Get('courses/:courseId/activity-range')
+  async activityRange(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
+    const course = await this.access.getPlatformForCourse(courseId);
+    await this.access.assertPlatformAllowed(user, course.platformId);
+
+    // Rango de fechas con minutos de asistencia reales ya sincronizados, para
+    // que el informe no haya que "adivinar" qué semana consultar.
+    const range = await this.prisma.attendanceDay.aggregate({
+      where: { minutes: { gt: 0 }, result: { courseId } },
+      _min: { date: true },
+      _max: { date: true },
+    });
+
+    return {
+      firstDate: range._min.date ? range._min.date.toISOString().slice(0, 10) : null,
+      lastDate: range._max.date ? range._max.date.toISOString().slice(0, 10) : null,
+    };
+  }
+
   // ───────────────────── Informes ─────────────────────
 
   @Roles('admin', 'limited')
@@ -434,6 +454,14 @@ export class AttendanceController {
     @CurrentUser() user: PublicUser,
     @Res() res: Response,
   ) {
+    // El informe muestra una columna por nombre de día (Lunes..Viernes), no
+    // por fecha: un rango de más de una semana haría que cada columna solo
+    // enseñe el último día con ese nombre, mientras el Total sigue sumando
+    // todo el rango — tabla y total dejarían de corresponderse.
+    const spanDays = (new Date(`${endDate}T00:00:00Z`).getTime() - new Date(`${startDate}T00:00:00Z`).getTime()) / 86400000;
+    if (!Number.isFinite(spanDays) || spanDays < 0 || spanDays > 6) {
+      throw new BadRequestException('El informe semanal solo admite un rango de hasta 7 días (una semana).');
+    }
     const gid = groupId ? Number(groupId) : undefined;
     if (format === 'xlsx') {
       const { buffer, filename } = await this.reports.weeklyExcel(courseId, user, startDate, endDate, gid, userQuery);
@@ -547,7 +575,15 @@ export class AttendanceController {
     const finalUrl = course.imageSourceUrl.includes('token=') ? course.imageSourceUrl : `${course.imageSourceUrl}${sep}token=${token}`;
 
     const response = await axios.get(finalUrl, { responseType: 'arraybuffer', timeout: 8000 });
-    res.setHeader('Content-Type', response.headers['content-type'] || 'image/jpeg');
+    const contentType = response.headers['content-type'] || '';
+    // Moodle puede responder 200 con un JSON de error (p. ej. accessexception
+    // si el token no tiene acceso a ese archivo concreto) en vez de fallar con
+    // un código HTTP distinto — sin esta comprobación, ese JSON se serviría
+    // como si fuera la imagen y el navegador mostraría un icono roto.
+    if (!contentType.startsWith('image/')) {
+      throw new NotFoundException('Moodle no pudo servir esta imagen (puede que el token no tenga acceso a ese archivo).');
+    }
+    res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(response.data);
   }

@@ -374,6 +374,7 @@ export const deleteAttendanceGroupRule = (courseId, moodleGroupId) => request(`/
 
 export const syncAttendanceCourse = (courseId) => request(`/attendance/courses/${courseId}/sync`, { method: 'POST' });
 export const getAttendanceDiagnostics = (courseId) => request(`/attendance/courses/${courseId}/diagnostics`, { cache: 'no-store' });
+export const getAttendanceActivityRange = (courseId) => request(`/attendance/courses/${courseId}/activity-range`, { cache: 'no-store' });
 
 export const getAttendanceWeeklyReport = (courseId, params) => request(buildPath(`/attendance/courses/${courseId}/reports/weekly`, params), { cache: 'no-store' });
 export const getAttendanceDailyReport = (courseId, params) => request(buildPath(`/attendance/courses/${courseId}/reports/daily`, params), { cache: 'no-store' });

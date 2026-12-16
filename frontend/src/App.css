@@ -2635,6 +2635,16 @@ input:focus-visible {
   color: var(--color-text-secondary);
 }
 
+.asis-hint {
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+  background: var(--color-surface-alt, rgba(17, 234, 234, 0.06));
+  border: 1px solid var(--color-border, rgba(17, 234, 234, 0.15));
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+
 .asis-course-actions {
   display: flex;
   flex-wrap: wrap;
