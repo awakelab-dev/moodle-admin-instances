@@ -354,6 +354,17 @@ export const revokeSecurityApiKey = (platformId) =>
     return result;
   });
 
+/* ─── Asistencia Zoom (sesiones de Zoom, plugin local_insightsattendance) ─── */
+export const getZoomAttendancePlatforms = () => request('/zoom-attendance/platforms', { cache: 'no-store' });
+export const getZoomAttendanceCourses = (platformId, params = {}) =>
+  request(buildPath(`/zoom-attendance/platforms/${platformId}/courses`, params), { cache: 'no-store' });
+export const getZoomCourseAttendance = (platformId, courseId, params = {}) =>
+  request(buildPath(`/zoom-attendance/platforms/${platformId}/courses/${courseId}`, params), { cache: 'no-store' });
+export const getZoomAttendanceSession = (sessionId) =>
+  request(`/zoom-attendance/sessions/${sessionId}`, { cache: 'no-store' });
+export const syncZoomAttendance = (platformId, full = false) =>
+  request(`/zoom-attendance/platforms/${platformId}/sync`, { method: 'POST', body: JSON.stringify({ full }) });
+
 /* ─── Control Asistencia ─── */
 export const getAttendanceItineraries = () => request('/attendance/itineraries', { cache: 'no-store' });
 export const createAttendanceItinerary = (data) => request('/attendance/itineraries', { method: 'POST', body: JSON.stringify(data) });

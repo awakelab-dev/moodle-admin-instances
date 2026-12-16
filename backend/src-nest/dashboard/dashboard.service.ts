@@ -413,6 +413,8 @@ export class DashboardService {
           detailedForumSizeBytes: BigInt(derivedTotals.forums),
           detailedTotalBytes: BigInt(totalBytes),
           detailedCalculatedAt: calculatedAt,
+          // La API para sistemas publica también el desglose detallado.
+          changedAt: new Date(),
         },
       });
     } catch (err: any) {

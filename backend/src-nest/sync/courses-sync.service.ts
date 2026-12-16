@@ -5,6 +5,8 @@ import {
   extractCourseGradeItem,
   formatScoreOutOf10,
   mapWithConcurrency,
+  nextChangedAt,
+  rowHash,
   stripGradeAnnotation,
   stripHtml,
 } from './sync-helpers';
@@ -62,6 +64,24 @@ export class CoursesSyncService {
 
     ensureNotCancelled();
 
+    // changedAt de cada matrícula (API para sistemas, ?changedSince=): se
+    // conserva el anterior si la fila publica exactamente lo mismo; si no, es
+    // ahora. Hay que leerlo ANTES del borrado de abajo.
+    const now = new Date();
+    const previous = new Map(
+      (
+        await this.prisma.courseEnrollment.findMany({
+          where: { platformId: platform.id },
+          select: { courseId: true, userId: true, rowHash: true, changedAt: true },
+        })
+      ).map((e) => [`${e.courseId}:${e.userId}`, e]),
+    );
+    for (const row of enrollmentRows) {
+      const { platformId: _p, ...published } = row;
+      row.rowHash = rowHash(published);
+      row.changedAt = nextChangedAt(previous.get(`${row.courseId}:${row.userId}`), row.rowHash, now);
+    }
+
     // Igual que el sync de storage: se reemplaza el snapshot completo de la
     // plataforma en vez de ir actualizando fila a fila (simplifica altas/
     // bajas de alumnos entre sincronizaciones).
@@ -71,8 +91,7 @@ export class CoursesSyncService {
       await this.prisma.courseEnrollment.createMany({ data: chunk, skipDuplicates: true });
     }
 
-    const now = new Date();
-    await this.prisma.platform.update({ where: { id: platform.id }, data: { coursesLastSyncedAt: now } });
+    await this.prisma.platform.update({ where: { id: platform.id }, data: { coursesLastSyncedAt: new Date() } });
 
     return { courses: courseIds.length, enrollments: enrollmentRows.length };
   }
@@ -212,6 +231,7 @@ export class CoursesSyncService {
         lastname: u.lastname || '',
         username: u.username || '',
         email: u.email || '',
+        userIdnumber: typeof u.idnumber === 'string' ? u.idnumber.trim() : '',
         roles: Array.isArray(u.roles) ? u.roles.map((r: any) => r.shortname).filter(Boolean) : [],
         activeEnrollment: activeUserIds ? activeUserIds.has(u.id) : null,
         firstAccess: u.firstaccess || null,

@@ -3,7 +3,7 @@
 // vistas (sin react-router, solo estado local `view`) y el sidebar con sus
 // tres categorías colapsables.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog, CalendarCheck, FileSpreadsheet } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog, CalendarCheck, FileSpreadsheet, Video } from 'lucide-react';
 import {
   clearAuthSession,
   getCurrentUser,
@@ -26,6 +26,7 @@ const HistoricoConsumosPage = lazy(() => import('./components/HistoricoConsumosP
 const MargenesPage = lazy(() => import('./components/MargenesPage'));
 const InsightsPage = lazy(() => import('./components/InsightsPage'));
 const CoursesStudentsPage = lazy(() => import('./components/CoursesStudentsPage'));
+const ZoomAttendancePage = lazy(() => import('./components/ZoomAttendancePage'));
 const NotificationsPage = lazy(() => import('./components/NotificationsPage'));
 const ScormPage = lazy(() => import('./components/ScormPage'));
 const SecurityPage = lazy(() => import('./components/SecurityPage'));
@@ -289,6 +290,7 @@ export default function App() {
       />
     ),
     'courses-students': <CoursesStudentsPage />,
+    'zoom-attendance': <ZoomAttendancePage userRole={currentUserRole} />,
     'asistencia-cursos': (
       <ItinerariosCursosPage
         userRole={currentUserRole}
@@ -447,6 +449,14 @@ export default function App() {
               >
                 <GraduationCap size={16} />
                 Cursos y Alumnos
+              </button>
+              <button
+                type="button"
+                className={`sidebar-nav-item ${resolvedView === 'zoom-attendance' ? 'active' : ''}`}
+                onClick={() => setView('zoom-attendance')}
+              >
+                <Video size={16} />
+                Asistencia Zoom
               </button>
               {isAdmin && (
                 <button

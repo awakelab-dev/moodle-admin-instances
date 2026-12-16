@@ -27,6 +27,22 @@ export function slugifyPlatform(value = ''): string {
     .replace(/^-+|-+$/g, '');
 }
 
+/**
+ * Codigo corto de la plataforma para la API para sistemas (/api/v1):
+ * ^[a-z0-9][a-z0-9_-]{0,31}$. Sale del slug recortado a 32 caracteres (la
+ * migracion 20261215090000_external_api_v1 hizo lo mismo con las existentes).
+ * `taken` = codigos ya usados: si choca, se le pone un sufijo -2, -3...
+ */
+export function platformCodeFromSlug(slug: string, taken: Set<string> = new Set()): string {
+  const base = (slug.slice(0, 32).replace(/[-_]+$/, '') || 'plataforma');
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n += 1) {
+    const suffix = `-${n}`;
+    const candidate = `${base.slice(0, 32 - suffix.length).replace(/[-_]+$/, '')}${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
 // Convierte un valor de formulario (string, número o vacío) al monto
 // numérico a guardar, o null si no viene, está vacío o no es válido
 // (negativo o no numérico).
