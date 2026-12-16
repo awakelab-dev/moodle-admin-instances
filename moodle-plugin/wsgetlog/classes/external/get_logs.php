@@ -23,7 +23,7 @@ use external_function_parameters;
 use external_value;
 use external_single_structure;
 use external_multiple_structure;
-use context_system;
+use context_course;
 
 /**
  * Implementation of local_wsgetlog_get_logs.
@@ -103,8 +103,11 @@ class get_logs extends external_api {
         $userid   = $params['userid'];
         $limit    = min(max($params['limit'], 1), 200000);
 
-        // Check capability.
-        $context = context_system::instance();
+        // Check capability in the course itself (1.0.2): a token only reads the
+        // logs of courses where its user holds local/wsgetlog:viewlogs, not
+        // every course on the site. context_course::instance() throws if the
+        // course does not exist.
+        $context = context_course::instance($courseid);
         self::validate_context($context);
         require_capability('local/wsgetlog:viewlogs', $context);
 

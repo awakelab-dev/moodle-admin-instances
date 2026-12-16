@@ -72,3 +72,8 @@ para calcular los minutos diarios; sin él, la sincronización cae al informe de
 1.0.1: la función ya no se añade al servicio de la app móvil ni se expone por AJAX (solo token de Web Service), y se
 añade el privacy provider. Instalar con CLI: copiar en `<moodle>/local/wsgetlog`, `chown -R www-data:www-data`,
 `php admin/cli/upgrade.php --non-interactive`.
+
+1.0.2: el permiso `local/wsgetlog:viewlogs` se comprueba en el contexto del CURSO pedido (antes, en el del sitio: un
+token con el permiso a nivel sitio leía el log de cualquier curso). Para un token restringido, asigna el permiso con un
+rol de curso solo en los cursos que deba leer. Manager y profesor con permiso de edición lo traen por defecto en sus
+cursos; un rol asignado a nivel sitio (p. ej. manager de sitio) sigue viendo todos.

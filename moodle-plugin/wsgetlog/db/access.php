@@ -12,7 +12,7 @@ defined('MOODLE_INTERNAL') || die();
 $capabilities = [
     'local/wsgetlog:viewlogs' => [
         'captype'      => 'read',
-        'contextlevel' => CONTEXT_SYSTEM,
+        'contextlevel' => CONTEXT_COURSE,
         'archetypes'   => [
             'manager'        => CAP_ALLOW,
             'editingteacher' => CAP_ALLOW,
