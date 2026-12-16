@@ -70,9 +70,11 @@ export class AttendanceEnrolmentService {
       // Puerto de server.ts:2834-2843: "message was not sent" es Moodle avisando
       // que no pudo enviar el correo de notificación de matrícula, pero la
       // inscripción sí se completó — no es un error real. Cualquier otra
-      // excepción sí es un fallo real de la inscripción.
+      // excepción sí es un fallo real de la inscripción. El original también
+      // aceptaba cualquier texto con "message", lo que hacía pasar errores
+      // reales como avisos de correo; aquí solo se acepta el aviso concreto.
       const msg = String(err?.message || '');
-      if (msg.toLowerCase().includes('message was not sent') || msg.toLowerCase().includes('message')) {
+      if (msg.toLowerCase().includes('message was not sent')) {
         warnings.push('Las notificaciones por correo no se enviaron, pero los alumnos fueron inscritos correctamente.');
       } else {
         throw new BadRequestException(msg || 'Error de Moodle al inscribir usuarios');
