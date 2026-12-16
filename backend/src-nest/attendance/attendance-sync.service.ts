@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { AttendanceAccessService } from './attendance-access.service';
 import { AttendanceDefaultsService } from './attendance-defaults.service';
@@ -49,9 +50,55 @@ export class AttendanceSyncService {
     private defaults: AttendanceDefaultsService,
   ) {}
 
-  async syncCourse(courseId: string, currentUser: PublicUser) {
+  private nightlyRunning = false;
+
+  /**
+   * Sincronización nocturna de Control Asistencia: todos los cursos
+   * registrados de plataformas activas, uno detrás de otro. La app original
+   * solo sincronizaba al pulsar el botón; sin esto, los datos (y lo que lee
+   * Ática por /api/v1) solo eran tan recientes como el último clic.
+   *
+   * 05:00 hora de España: el día anterior ya está completo. Es ligera (~1 s
+   * por curso), así que puede coincidir con el sync nocturno de plataformas
+   * de las 00:00 sin problema. Un fallo en un curso no para los demás.
+   */
+  @Cron('0 5 * * *', { timeZone: 'Europe/Madrid', name: 'nightly-attendance-sync' })
+  async syncAllCourses() {
+    if (this.nightlyRunning) {
+      this.logger.warn('Sync nocturno de Control Asistencia omitido: el anterior sigue en curso.');
+      return;
+    }
+    this.nightlyRunning = true;
+    const started = Date.now();
+    try {
+      const courses = await this.prisma.attendanceCourse.findMany({
+        where: { platform: { isActive: true } },
+        select: { id: true, moodleCourseId: true, platform: { select: { code: true } } },
+        orderBy: [{ platformId: 'asc' }, { moodleCourseId: 'asc' }],
+      });
+      let ok = 0;
+      const failed: string[] = [];
+      for (const c of courses) {
+        const label = `${c.platform.code ?? '?'}/${c.moodleCourseId}`;
+        try {
+          await this.syncCourse(c.id, null);
+          ok++;
+        } catch (err: any) {
+          failed.push(label);
+          this.logger.warn(`Sync nocturno de Control Asistencia: falló ${label}: ${err?.message}`);
+        }
+      }
+      const secs = Math.round((Date.now() - started) / 1000);
+      this.logger.log(`✓ Sync nocturno de Control Asistencia: ${ok}/${courses.length} cursos en ${secs}s${failed.length ? ` (fallaron: ${failed.join(', ')})` : ''}.`);
+    } finally {
+      this.nightlyRunning = false;
+    }
+  }
+
+  /** `currentUser` null = sync nocturno del sistema (sin comprobación de acceso por usuario). */
+  async syncCourse(courseId: string, currentUser: PublicUser | null) {
     const course = await this.access.getPlatformForCourse(courseId);
-    await this.access.assertPlatformAllowed(currentUser, course.platformId);
+    if (currentUser) await this.access.assertPlatformAllowed(currentUser, course.platformId);
     const platform = course.platform;
     const client = this.access.clientFor(platform);
     const defaults = await this.defaults.get();
