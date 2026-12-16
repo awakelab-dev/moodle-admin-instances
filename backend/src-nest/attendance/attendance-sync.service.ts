@@ -65,8 +65,21 @@ export class AttendanceSyncService {
     const byUser = new Map<string, UserAgg>();
     const userIdToUsername = new Map<number, string>();
 
+    // Moodle solo devuelve `username` si el token puede ver todos los datos de
+    // cualquier usuario del sitio (moodle/user:viewalldetails). Un token de
+    // asistencia restringido a sus cursos no lo tiene, así que el username se
+    // toma de los usuarios que Insights ya guarda (sync nocturna con el token
+    // general) y, solo si falta ahí, del id de Moodle.
+    const enrolledIds = (enrolled || []).map((u: any) => Number(u?.id)).filter((id: number) => id > 0);
+    const knownUsernames = new Map<number, string>(
+      (await this.prisma.moodleUser.findMany({
+        where: { platformId: course.platformId, userId: { in: enrolledIds } },
+        select: { userId: true, username: true },
+      })).map((m) => [m.userId, m.username]),
+    );
+
     for (const u of enrolled) {
-      const uname = normKey(u?.username) || normKey(u?.id);
+      const uname = normKey(u?.username) || normKey(knownUsernames.get(Number(u?.id))) || normKey(u?.id);
       if (!uname) continue;
       const fullname = String(u?.fullname ?? `${u?.firstname ?? ''} ${u?.lastname ?? ''}`).trim() || uname;
       userIdToUsername.set(u.id, uname);
@@ -171,8 +184,8 @@ export class AttendanceSyncService {
       }
 
       for (const u of enrolled) {
-        const uname = normKey(u?.username);
-        const agg = byUser.get(uname);
+        const uname = userIdToUsername.get(u?.id);
+        const agg = uname ? byUser.get(uname) : undefined;
         const lca = Number(u?.lastcourseaccess ?? 0);
         if (agg && lca > 0) registrarEvento(agg, lca * 1000);
       }
@@ -210,7 +223,10 @@ export class AttendanceSyncService {
       }
     }
 
-    const results = Array.from(byUser.values()).filter((a) => a.diasDetalle.length > 0);
+    // Todos los matriculados, también los que no tienen actividad (0 minutos,
+    // sin días), como la app original: un alumno que no entra debe aparecer
+    // como ausente en informes y en la API, no desaparecer.
+    const results = Array.from(byUser.values());
 
     await this.prisma.$transaction(async (tx) => {
       await tx.attendanceResult.deleteMany({ where: { courseId } });
