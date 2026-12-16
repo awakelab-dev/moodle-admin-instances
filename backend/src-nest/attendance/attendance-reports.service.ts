@@ -54,9 +54,7 @@ export class AttendanceReportsService {
     });
 
     if (groupId != null) {
-      const rule = rules.find((r) => r.moodleGroupId === groupId);
-      const targetName = rule?.groupName?.toLowerCase().trim();
-      results = results.filter((r) => r.groupName.toLowerCase().trim() === targetName);
+      results = results.filter((r) => r.moodleGroupId === groupId);
     }
 
     // Puerto de server.ts:1030/1427: búsqueda de alumno por substring, sin
@@ -76,7 +74,7 @@ export class AttendanceReportsService {
     const diasSemana = this.buildWeekDays(startDate, endDate, ruleByGroupId);
 
     return results.map((user) => {
-      const rule = this.ruleForGroupName(ruleByGroupId, user.groupName);
+      const rule = user.moodleGroupId != null ? ruleByGroupId.get(user.moodleGroupId) : undefined;
       const objetivoDiario = rule?.minMinutesPerDay ?? course.minMinutes ?? defaults.defaultMinMinutes;
       const umbral = rule?.globalAttendancePercent ?? course.globalThreshold ?? defaults.defaultThresholdPercent;
       const feriados = rule?.holidays ?? course.holidays ?? [];
@@ -125,11 +123,12 @@ export class AttendanceReportsService {
     const haySabado = diasSemana.some((d) => d.diaNombre === 'Sábado');
 
     const wb = new ExcelJS.Workbook();
-    const usersByGroup = new Map<string, typeof results>();
+    const usersByGroup = new Map<number | null, { groupName: string; users: typeof results }>();
     for (const u of results) {
-      const list = usersByGroup.get(u.groupName) || [];
-      list.push(u);
-      usersByGroup.set(u.groupName, list);
+      const key = u.moodleGroupId ?? null;
+      const entry = usersByGroup.get(key) || { groupName: u.groupName, users: [] };
+      entry.users.push(u);
+      usersByGroup.set(key, entry);
     }
 
     const start = dateKeyToUtcNoon(startDate);
@@ -137,10 +136,11 @@ export class AttendanceReportsService {
     const lastCol = haySabado ? 'H' : 'G';
     const colMap: Record<number, string> = { 0: 'C', 1: 'D', 2: 'E', 3: 'F', 4: 'G', 5: 'H' };
 
-    for (const [groupName, groupUsers] of usersByGroup) {
+    for (const [groupId2, { groupName, users: groupUsers }] of usersByGroup) {
       const safeSheetName = groupName.replace(/[\/\\?*\]\[]/g, '').substring(0, 30) || 'Sin Grupo';
       const ws = wb.addWorksheet(safeSheetName);
-      const rule = [...ruleByGroupId.values()].find((r) => r.groupName.toLowerCase().trim() === groupName.toLowerCase().trim());
+      ws.columns = [{ width: 15 }, { width: 40 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 15 }];
+      const rule = groupId2 != null ? ruleByGroupId.get(groupId2) : undefined;
       const objDiario = rule?.minMinutesPerDay ?? course.minMinutes ?? defaults.defaultMinMinutes;
       const feriados = rule?.holidays ?? course.holidays ?? [];
       const inicioG = rule?.startDate ?? course.startDate;
@@ -277,7 +277,7 @@ export class AttendanceReportsService {
     const currentD = dateKeyToUtcNoon(date);
 
     return results.map((user) => {
-      const rule = this.ruleForGroupName(ruleByGroupId, user.groupName);
+      const rule = user.moodleGroupId != null ? ruleByGroupId.get(user.moodleGroupId) : undefined;
       const objetivo = rule?.minMinutesPerDay ?? course.minMinutes ?? defaults.defaultMinMinutes;
       const horario = rule?.scheduleTime || course.scheduleTime || '00:00 - 23:59';
       const feriados = rule?.holidays ?? course.holidays ?? [];
@@ -316,7 +316,7 @@ export class AttendanceReportsService {
         }
 
         if (events.length > 0) {
-          const sesiones = extraerSesiones(events, horario);
+          const sesiones = extraerSesiones(events, horario, defaults.idleMinutes);
           if (sesiones.length > 0) {
             sesionesStr = sesiones.map((s) => `${formatTimeMadrid(s.startMs)}-${formatTimeMadrid(s.endMs)}`).join(', ');
           }
@@ -380,12 +380,8 @@ export class AttendanceReportsService {
     });
 
     const buffer = (await wb.xlsx.writeBuffer()) as unknown as Buffer;
-    return { buffer, filename: `Asistencia_Diaria_${courseId}_${date}.xlsx` };
-  }
-
-  private ruleForGroupName(ruleByGroupId: Map<number, any>, groupName: string) {
-    const name = groupName.toLowerCase().trim();
-    return [...ruleByGroupId.values()].find((r) => r.groupName.toLowerCase().trim() === name);
+    const course = await this.prisma.attendanceCourse.findUniqueOrThrow({ where: { id: courseId } });
+    return { buffer, filename: `Asistencia_Diaria_${course.shortname}_${date}.xlsx` };
   }
 
   private buildWeekDays(startDate: string, endDate: string, ruleByGroupId: Map<number, any>) {

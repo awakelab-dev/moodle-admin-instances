@@ -651,6 +651,7 @@ model AttendanceResult {
   username      String
   fullname      String
   groupName     String   @map("group_name")
+  moodleGroupId Int?     @map("moodle_group_id")
   totalMinutes  Int      @map("total_minutes")
   processedAt   DateTime @map("processed_at")
 

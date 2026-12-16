@@ -17,9 +17,15 @@ export default function InscripcionTab({ course }) {
   const [sendWelcome, setSendWelcome] = useState(true);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState(null);
+  // IDs ya inscritos en el curso destino (este curso de asistencia), para
+  // bloquear su checkbox — igual que BulkEnrolModal.tsx:86-105 del original.
+  const [destEnrolledIds, setDestEnrolledIds] = useState(new Set());
 
   useEffect(() => {
     getAttendanceMoodleCourses(course.platformId).then(setMoodleCourses).catch((err) => flash(err.message, 'error'));
+    getAttendanceEnrolledUsers(course.platformId, course.moodleCourseId)
+      .then((list) => setDestEnrolledIds(new Set(list.map((u) => u.id))))
+      .catch(() => setDestEnrolledIds(new Set()));
   }, [course.id]);
 
   function flash(text, type = 'success') {
@@ -59,7 +65,9 @@ export default function InscripcionTab({ course }) {
         sourceCourseId: Number(sourceCourseId) || undefined,
         sendWelcomeMessage: sendWelcome,
       });
-      flash(`Inscritos: ${result.success}, ya estaban: ${result.skipped}`);
+      const base = `Inscritos: ${result.success}, ya estaban: ${result.skipped}`;
+      const extra = result.warnings?.length ? ` — ${result.warnings.join(' ')}` : '';
+      flash(`${base}${extra}`, result.warnings?.length ? 'error' : 'success');
       setSelected(new Set());
     } catch (err) {
       flash(err.message, 'error');
@@ -95,12 +103,24 @@ export default function InscripcionTab({ course }) {
         <p className="empty">Cargando alumnos…</p>
       ) : users.length > 0 ? (
         <div className="asis-user-list">
-          {users.map((u) => (
-            <label key={u.id} className="asis-checkbox-label">
-              <input type="checkbox" checked={selected.has(u.id)} onChange={() => toggle(u.id)} />
-              {u.fullname} <span className="asis-user-email">{u.email}</span>
-            </label>
-          ))}
+          {users.map((u) => {
+            const alreadyEnrolled = destEnrolledIds.has(u.id);
+            return (
+              <label
+                key={u.id}
+                className={`asis-checkbox-label${alreadyEnrolled ? ' asis-checkbox-label-disabled' : ''}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.has(u.id)}
+                  disabled={alreadyEnrolled}
+                  onChange={() => toggle(u.id)}
+                />
+                {u.fullname} <span className="asis-user-email">{u.email}</span>
+                {alreadyEnrolled && <span className="asis-badge-muted">Ya inscrito</span>}
+              </label>
+            );
+          })}
         </div>
       ) : sourceCourseId ? (
         <p className="empty">Este curso no tiene alumnos inscritos.</p>

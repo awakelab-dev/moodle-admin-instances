@@ -5,7 +5,7 @@
 // su id. Pensado para vivir como pestaña dentro de la vista de detalle
 // del curso (no como modal).
 import { useEffect, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Trash2, CalendarDays } from 'lucide-react';
 import {
   getAttendanceMoodleGroups,
   getAttendanceGroupRules,
@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import HolidayCalendar from './HolidayCalendar';
+import ConfirmDialog from '../ConfirmDialog';
 
 function emptyRule(group) {
   return {
@@ -24,7 +26,7 @@ function emptyRule(group) {
     startDate: '',
     endDate: '',
     scheduleTime: '09:00 - 14:00',
-    holidays: '',
+    holidays: [],
     minMinutesPerDay: 170,
     globalAttendancePercent: 80,
   };
@@ -35,6 +37,8 @@ export default function GruposCalendarioTab({ course }) {
   const [rulesByGroupId, setRulesByGroupId] = useState({});
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState(null);
+  const [calendarOpenFor, setCalendarOpenFor] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   useEffect(() => {
     load();
@@ -61,7 +65,7 @@ export default function GruposCalendarioTab({ course }) {
               ...existing,
               startDate: existing.startDate.slice(0, 10),
               endDate: existing.endDate.slice(0, 10),
-              holidays: (existing.holidays || []).join(', '),
+              holidays: existing.holidays || [],
             }
           : emptyRule(g);
       }
@@ -77,6 +81,26 @@ export default function GruposCalendarioTab({ course }) {
     setRulesByGroupId((prev) => ({ ...prev, [groupId]: { ...prev[groupId], [field]: value } }));
   }
 
+  function toggleHoliday(groupId, dateStr) {
+    setRulesByGroupId((prev) => {
+      const current = prev[groupId].holidays || [];
+      const next = current.includes(dateStr) ? current.filter((d) => d !== dateStr) : [...current, dateStr];
+      return { ...prev, [groupId]: { ...prev[groupId], holidays: next } };
+    });
+  }
+
+  function handleToggleCalendar(groupId, rule) {
+    if (calendarOpenFor === groupId) {
+      setCalendarOpenFor(null);
+      return;
+    }
+    if (!rule.startDate || !rule.endDate) {
+      flash('Establece fecha inicio y fecha fin antes de configurar festivos.', 'error');
+      return;
+    }
+    setCalendarOpenFor(groupId);
+  }
+
   async function handleSave(groupId) {
     const rule = rulesByGroupId[groupId];
     try {
@@ -86,7 +110,7 @@ export default function GruposCalendarioTab({ course }) {
         startDate: rule.startDate,
         endDate: rule.endDate,
         scheduleTime: rule.scheduleTime,
-        holidays: rule.holidays ? rule.holidays.split(',').map((s) => s.trim()).filter(Boolean) : [],
+        holidays: rule.holidays || [],
         minMinutesPerDay: Number(rule.minMinutesPerDay),
         globalAttendancePercent: Number(rule.globalAttendancePercent),
       });
@@ -104,6 +128,8 @@ export default function GruposCalendarioTab({ course }) {
       load();
     } catch (err) {
       flash(err.message, 'error');
+    } finally {
+      setDeleteTarget(null);
     }
   }
 
@@ -148,13 +174,23 @@ export default function GruposCalendarioTab({ course }) {
                     <Input type="number" value={rule.globalAttendancePercent} onChange={(e) => updateField(g.id, 'globalAttendancePercent', e.target.value)} />
                   </div>
                   <div>
-                    <Label>Festivos (YYYY-MM-DD, separados por coma)</Label>
-                    <Input value={rule.holidays} onChange={(e) => updateField(g.id, 'holidays', e.target.value)} />
+                    <Label>Festivos</Label>
+                    <Button type="button" variant="outline" size="sm" onClick={() => handleToggleCalendar(g.id, rule)}>
+                      <CalendarDays size={14} /> {rule.holidays.length > 0 ? `${rule.holidays.length} festivo(s) marcado(s)` : 'Configurar festivos'}
+                    </Button>
                   </div>
                 </div>
+                {calendarOpenFor === g.id && (
+                  <HolidayCalendar
+                    startDate={rule.startDate}
+                    endDate={rule.endDate}
+                    holidays={rule.holidays}
+                    onToggle={(dateStr) => toggleHoliday(g.id, dateStr)}
+                  />
+                )}
                 <div className="asis-form-actions">
                   {rule.id && (
-                    <Button type="button" size="sm" variant="destructive" onClick={() => handleDelete(g.id)}>
+                    <Button type="button" size="sm" variant="destructive" onClick={() => setDeleteTarget(g)}>
                       <Trash2 size={14} /> Eliminar regla
                     </Button>
                   )}
@@ -165,6 +201,13 @@ export default function GruposCalendarioTab({ course }) {
           })}
         </div>
       )}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Eliminar regla"
+        message={`¿Eliminar la regla de asistencia de "${deleteTarget?.name}"?`}
+        onConfirm={() => handleDelete(deleteTarget.id)}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

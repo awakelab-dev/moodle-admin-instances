@@ -287,9 +287,16 @@ export class AttendanceController {
     try {
       allGroups = (await client.call('core_group_get_course_groups', { courseid: course.moodleCourseId })) || [];
     } catch {
-      return [];
+      allGroups = [];
     }
-    if (allGroups.length === 0) return allGroups;
+    // Respaldo: si Moodle no devuelve grupos (sin permiso en el token, o el
+    // curso no tiene grupos ahora mismo), no perder de vista los grupos que
+    // ya tuvieran una regla guardada localmente — evita que la pantalla se
+    // quede en blanco si el token pierde ese permiso después de configurarlos.
+    if (allGroups.length === 0) {
+      const storedRules = await this.prisma.attendanceGroupRule.findMany({ where: { courseId } });
+      return storedRules.map((r) => ({ id: r.moodleGroupId, name: r.groupName }));
+    }
 
     // Puerto de server.ts:1980-2003: solo se devuelven grupos con al menos un
     // alumno matriculado (un grupo vacío no sirve para asignarle una regla de
@@ -322,10 +329,13 @@ export class AttendanceController {
   async upsertGroupRule(@Param('courseId') courseId: string, @Body() dto: UpsertGroupRuleDto, @CurrentUser() user: PublicUser) {
     const course = await this.access.getPlatformForCourse(courseId);
     await this.access.assertPlatformAllowed(user, course.platformId);
+    // El formulario envía fechas en formato "YYYY-MM-DD" (de un <input
+    // type="date">), pero Prisma exige un DateTime ISO completo.
+    const data = { ...dto, startDate: new Date(dto.startDate), endDate: new Date(dto.endDate) };
     return this.prisma.attendanceGroupRule.upsert({
       where: { courseId_moodleGroupId: { courseId, moodleGroupId: dto.moodleGroupId } },
-      create: { courseId, ...dto },
-      update: dto,
+      create: { courseId, ...data },
+      update: data,
     });
   }
 
@@ -474,7 +484,14 @@ export class AttendanceController {
   @Roles('admin', 'limited')
   @Post('platforms/:platformId/bulk-enrol')
   async bulkEnrol(@Param('platformId') platformId: string, @Body() dto: BulkEnrolDto, @CurrentUser() user: PublicUser) {
-    return this.enrolment.bulkEnrol(platformId, dto, user);
+    // El nombre del curso destino se resuelve del propio registro local (si
+    // está registrado en Control Asistencia) en vez de confiar en un valor
+    // enviado por el cliente, para que el mensaje de bienvenida (server.ts:2914)
+    // siempre lleve el nombre real del curso en vez del texto de respaldo.
+    const destCourse = await this.prisma.attendanceCourse.findFirst({
+      where: { platformId, moodleCourseId: dto.destCourseId },
+    });
+    return this.enrolment.bulkEnrol(platformId, dto, user, destCourse?.fullname);
   }
 
   @Roles('admin', 'limited')

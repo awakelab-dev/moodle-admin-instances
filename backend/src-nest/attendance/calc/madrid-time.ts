@@ -75,3 +75,18 @@ export function madridWeekday(timestampMs: number): number {
 export function madridTodayKey(): string {
   return madridDateKey(Date.now());
 }
+
+/**
+ * Convierte una hora de pared en Europe/Madrid (año, mes 1-12, día, hora
+ * 0-23, minuto) al timestamp UTC (ms) que representa, sin depender de la
+ * zona horaria del proceso. Usado por el fallback de Report Builder (fechas
+ * en texto libre tipo "15 de enero de 2026 10:30"), que antes construía el
+ * timestamp con `new Date(...)` interpretado en la TZ local del servidor.
+ */
+export function madridWallTimeToMs(year: number, month: number, day: number, hour: number, minute: number): number {
+  const guessUtcMs = Date.UTC(year, month - 1, day, hour, minute, 0);
+  const guessParts = getMadridParts(guessUtcMs);
+  const guessAsUtcMs = Date.UTC(guessParts.year, guessParts.month - 1, guessParts.day, guessParts.hour, guessParts.minute, guessParts.second);
+  const offsetMs = guessAsUtcMs - guessUtcMs;
+  return guessUtcMs - offsetMs;
+}

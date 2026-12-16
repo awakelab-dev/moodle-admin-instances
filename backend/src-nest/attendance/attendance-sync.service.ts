@@ -3,7 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AttendanceAccessService } from './attendance-access.service';
 import { AttendanceDefaultsService } from './attendance-defaults.service';
 import { reconstruirMinutosSesion } from './calc/session-calc';
-import { madridDateKey } from './calc/madrid-time';
+import { madridDateKey, madridWallTimeToMs } from './calc/madrid-time';
 import type { PublicUser } from '../auth/auth.service';
 
 interface DayItem {
@@ -125,7 +125,7 @@ export class AttendanceSyncService {
         for (const rule of condRules) {
           if (!rule.sourcecourseid) continue;
           try {
-            await this.inheritGroupsForUsers(client, Number(rule.sourcecourseid), Number(course.moodleCourseId), destUserIds);
+            await this.inheritGroupsForUsers(client, Number(rule.sourcecourseid), Number(course.moodleCourseId), destUserIds, { preCreateAllGroups: true });
           } catch (eRule: any) {
             this.logger.warn(`Sync ${courseId}: no se heredaron grupos desde curso origen ${rule.sourcecourseid}: ${eRule?.message}`);
           }
@@ -223,6 +223,7 @@ export class AttendanceSyncService {
             username: agg.username,
             fullname: agg.fullname,
             groupName: agg.groupName,
+            moodleGroupId: agg.moodleGroupId,
             totalMinutes,
             processedAt: new Date(),
             days: {
@@ -290,7 +291,8 @@ export class AttendanceSyncService {
         const min = parseInt(match[5], 10);
         if (clean.includes('pm') && hora < 12) hora += 12;
         if (clean.includes('am') && hora === 12) hora = 0;
-        return new Date(anio, meses[match[2]] ?? 0, dia, hora, min).getTime();
+        // Europe/Madrid explícita, no la TZ del proceso (cambio #7).
+        return madridWallTimeToMs(anio, (meses[match[2]] ?? 0) + 1, dia, hora, min);
       }
     } catch {
       // fecha no parseable — se ignora este acceso

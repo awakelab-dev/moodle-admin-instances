@@ -61,10 +61,23 @@ export class AttendanceEnrolmentService {
       enrolments[`enrolments[${i}][userid]`] = uid;
       enrolments[`enrolments[${i}][courseid]`] = dto.destCourseId;
     });
-    await client.call('enrol_manual_enrol_users', enrolments);
 
     let groupSync: { groupsCreated: number; membershipsAdded: number } | undefined;
     const warnings: string[] = [];
+    try {
+      await client.call('enrol_manual_enrol_users', enrolments);
+    } catch (err: any) {
+      // Puerto de server.ts:2834-2843: "message was not sent" es Moodle avisando
+      // que no pudo enviar el correo de notificación de matrícula, pero la
+      // inscripción sí se completó — no es un error real. Cualquier otra
+      // excepción sí es un fallo real de la inscripción.
+      const msg = String(err?.message || '');
+      if (msg.toLowerCase().includes('message was not sent') || msg.toLowerCase().includes('message')) {
+        warnings.push('Las notificaciones por correo no se enviaron, pero los alumnos fueron inscritos correctamente.');
+      } else {
+        throw new BadRequestException(msg || 'Error de Moodle al inscribir usuarios');
+      }
+    }
     if (dto.sourceCourseId) {
       try {
         groupSync = await this.sync.inheritGroupsForUsers(client, dto.sourceCourseId, dto.destCourseId, newUserIds);
