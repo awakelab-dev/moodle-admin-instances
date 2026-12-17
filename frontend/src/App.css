@@ -929,6 +929,32 @@ input:focus-visible {
   gap: 0.65rem;
 }
 
+/* Panel de opciones de exportación de "Costos por plataforma": inline, no
+   modal — sigue la misma convención que history-filter-panel, pero en bloque
+   propio debajo de la cabecera porque añade una segunda fila (meses) cuando
+   el alcance es "Un año"/"Comparar 2 años". */
+.cs-export-panel {
+  margin-top: 0.85rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.cs-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.cs-export-months {
+  flex-wrap: wrap;
+}
+
 .history-filter-group,
 .history-filter-select-group {
   display: flex;

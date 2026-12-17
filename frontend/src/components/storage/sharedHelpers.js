@@ -18,6 +18,7 @@ import {
 } from '@/lib/formatters';
 import { downloadXlsx } from '@/lib/excel';
 import { formatPlatformDisplayName } from '@/lib/utils';
+import { getHostingPlans, getHostingExtraGbRate } from '../../api';
 
 // Registro de Chart.js compartido por las 4 páginas de Storage (Cuotas de
 // Almacenamiento, Costos por plataforma, Histórico global de consumos,
@@ -580,5 +581,102 @@ export async function exportStorageChartToExcel(adminTableRows, selectedMonth) {
       projectedGb: row.projection?.projectedGb ?? '',
       projectedSpend: row.projection?.withIpc ?? '',
     })),
+  });
+}
+
+const MONTH_FULL_NAME_FORMATTER = new Intl.DateTimeFormat('es-CL', { month: 'long' });
+
+function monthFullName(monthNum) {
+  return MONTH_FULL_NAME_FORMATTER.format(new Date(2000, monthNum - 1, 1));
+}
+
+// Exporta "Costos por plataforma" con periodos flexibles: un año completo,
+// meses concretos de un año, o una comparativa de dos años (completos o con
+// los mismos meses elegidos en ambos) — una fila por plataforma y periodo,
+// agrupadas visualmente por plataforma (borde superior destacado en el primer
+// periodo de cada una). `periods` es [{year, month}] en el orden en que deben
+// aparecer (p. ej. todo el año A seguido de todo el año B en una comparativa).
+// Cada año de `periods` trae su propio plan/IPC/recargo (`getHostingPlans`/
+// `getHostingExtraGbRate` varían año a año), a diferencia del export de un
+// solo mes que ya los recibe calculados desde `useAdminMonthData`.
+export async function exportAdminCostsMultiPeriodToExcel({ currentPlatforms, historyPointsBySource, periods }) {
+  if (!periods.length) return;
+
+  const years = Array.from(new Set(periods.map((p) => p.year)));
+  const plansByYear = new Map();
+  const extraRatesByYear = new Map();
+  await Promise.all(
+    years.map(async (year) => {
+      const [plans, extraRate] = await Promise.all([
+        getHostingPlans(year).catch(() => []),
+        getHostingExtraGbRate(year).catch(() => null),
+      ]);
+      plansByYear.set(year, plans);
+      extraRatesByYear.set(year, extraRate);
+    })
+  );
+
+  const rows = [];
+  const groupStartRows = [];
+
+  currentPlatforms.forEach((platform) => {
+    const points = historyPointsBySource.get(platform.source) || [];
+    let isFirstPeriodForPlatform = true;
+
+    periods.forEach(({ year, month }) => {
+      const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+      const point = points.find((p) => p.month === monthKey);
+      const monthGb = point ? Number(point.totalGb || 0) : null;
+      const plan = (plansByYear.get(year) || []).find((hp) => hp.key === platform.hostingPlanKey) || null;
+      const extraGbRate = extraRatesByYear.get(year) || null;
+      const spend = plan && monthGb !== null ? computeSpendForGb(monthGb, plan, extraGbRate) : null;
+      const balance = spend ? spend.plan.diskGb - monthGb : null;
+
+      if (isFirstPeriodForPlatform) {
+        groupStartRows.push(rows.length + 2);
+        isFirstPeriodForPlatform = false;
+      }
+
+      rows.push({
+        cif: platform.cif || '',
+        clientName: platform.clientName || '',
+        name: formatPlatformDisplayName(platform.name),
+        url: platform.source || '',
+        anio: year,
+        mes: monthFullName(month),
+        plan: plan?.name || '',
+        usedGb: monthGb !== null ? Math.round(monthGb * 100) / 100 : '',
+        balance: balance !== null ? Math.round(balance * 100) / 100 : '',
+        withIpc: spend?.withIpc ?? '',
+        extraWithIpc: spend?.extraWithIpc ?? '',
+      });
+    });
+  });
+
+  const firstPeriod = periods[0];
+  const lastPeriod = periods[periods.length - 1];
+  const suffix =
+    firstPeriod.year === lastPeriod.year
+      ? `${firstPeriod.year}`
+      : `${firstPeriod.year}_${lastPeriod.year}`;
+
+  await downloadXlsx({
+    filename: `costos-plataforma-${suffix}.xlsx`,
+    sheetName: 'Costos por plataforma',
+    columns: [
+      { header: 'CIF', key: 'cif', width: 16 },
+      { header: 'Cliente', key: 'clientName', width: 36 },
+      { header: 'Plataforma', key: 'name', width: 28 },
+      { header: 'URL', key: 'url', width: 32 },
+      { header: 'Año', key: 'anio', width: 10 },
+      { header: 'Mes', key: 'mes', width: 14 },
+      { header: 'Plan contratado', key: 'plan', width: 18 },
+      { header: 'GB ocupados', key: 'usedGb', width: 14 },
+      { header: 'Saldo', key: 'balance', width: 14 },
+      { header: 'Gasto mensual', key: 'withIpc', width: 16 },
+      { header: 'Recargo por excedente', key: 'extraWithIpc', width: 18 },
+    ],
+    rows,
+    groupStartRows,
   });
 }
