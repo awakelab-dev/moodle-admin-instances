@@ -19,6 +19,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import HolidayCalendar from './HolidayCalendar';
 import ConfirmDialog from '../ConfirmDialog';
 
+// Regla por defecto para un grupo de Moodle sin regla guardada todavía
 function emptyRule(group) {
   return {
     moodleGroupId: group.id,
@@ -44,11 +45,13 @@ export default function GruposCalendarioTab({ course, isWriter = true }) {
     load();
   }, [course.id]);
 
+  // Muestra un aviso temporal (éxito o error) que desaparece solo
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 4000);
   }
 
+  // Trae grupos reales de Moodle y las reglas guardadas, y las empareja por moodleGroupId
   async function load() {
     setLoading(true);
     try {
@@ -63,6 +66,7 @@ export default function GruposCalendarioTab({ course, isWriter = true }) {
         byId[g.id] = existing
           ? {
               ...existing,
+              // Las fechas llegan como timestamp ISO completo; se recortan a yyyy-mm-dd para el <input type="date">
               startDate: existing.startDate.slice(0, 10),
               endDate: existing.endDate.slice(0, 10),
               holidays: existing.holidays || [],
@@ -77,10 +81,12 @@ export default function GruposCalendarioTab({ course, isWriter = true }) {
     }
   }
 
+  // Actualiza un campo del formulario de regla de un grupo concreto
   function updateField(groupId, field, value) {
     setRulesByGroupId((prev) => ({ ...prev, [groupId]: { ...prev[groupId], [field]: value } }));
   }
 
+  // Marca/desmarca una fecha como festivo dentro de la regla de un grupo
   function toggleHoliday(groupId, dateStr) {
     setRulesByGroupId((prev) => {
       const current = prev[groupId].holidays || [];
@@ -89,6 +95,7 @@ export default function GruposCalendarioTab({ course, isWriter = true }) {
     });
   }
 
+  // Abre/cierra el calendario de festivos; exige rango de fechas ya definido
   function handleToggleCalendar(groupId, rule) {
     if (calendarOpenFor === groupId) {
       setCalendarOpenFor(null);
@@ -101,6 +108,7 @@ export default function GruposCalendarioTab({ course, isWriter = true }) {
     setCalendarOpenFor(groupId);
   }
 
+  // Guarda (crea o actualiza) la regla de asistencia de un grupo
   async function handleSave(groupId) {
     const rule = rulesByGroupId[groupId];
     try {
@@ -121,6 +129,7 @@ export default function GruposCalendarioTab({ course, isWriter = true }) {
     }
   }
 
+  // Borra la regla de asistencia de un grupo tras confirmación
   async function handleDelete(groupId) {
     try {
       await deleteAttendanceGroupRule(course.id, groupId);
@@ -188,6 +197,7 @@ export default function GruposCalendarioTab({ course, isWriter = true }) {
                     onToggle={(dateStr) => toggleHoliday(g.id, dateStr)}
                   />
                 )}
+                {/* attendance_user solo consulta: guardar/eliminar reglas requiere rol admin/attendance_admin */}
                 {isWriter && (
                   <div className="asis-form-actions">
                     {rule.id && (

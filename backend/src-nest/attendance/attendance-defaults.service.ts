@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 export class AttendanceDefaultsService {
   constructor(private prisma: PrismaService) {}
 
+  // Patrón singleton: crea la fila con valores por defecto si todavía no existe.
   async get() {
     const existing = await this.prisma.attendanceDefaults.findFirst();
     if (existing) return existing;
@@ -26,6 +27,7 @@ export class AttendanceDefaultsService {
     idleMinutes: number;
     logWindowDays: number;
   }>) {
+    // Actualización parcial sobre la única fila existente (o recién creada).
     const existing = await this.get();
     return this.prisma.attendanceDefaults.update({ where: { id: existing.id }, data });
   }

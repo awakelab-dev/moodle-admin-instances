@@ -33,6 +33,7 @@ ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend)
 const CHART_FONT_FAMILY = "'Poppins', sans-serif";
 const PAGE_SIZE_OPTIONS = [20, 50, 100, 500, 1000];
 
+// Recorta nombres largos para que no desborden el eje del gráfico
 function truncateLabel(value, maxLength = 24) {
   if (!value) return '';
   return value.length > maxLength ? `${value.slice(0, maxLength - 1)}…` : value;
@@ -45,6 +46,7 @@ function formatGradePercent(value) {
   return (Number(value) / 10).toFixed(2).replace('.', ',');
 }
 
+// Orden genérico: numérico si ambos valores son números, si no alfabético (case-insensitive)
 function compareValues(a, b) {
   if (typeof a === 'number' && typeof b === 'number') return a - b;
   const as = String(a ?? '').toLowerCase();
@@ -125,6 +127,7 @@ function useTableControls(items, { searchKeys, defaultSortKey }) {
   };
 }
 
+// Encabezado de columna clicable que delega el ordenamiento a `controls` y muestra la flecha activa
 function SortableHead({ label, sortKey, controls, align }) {
   const isActive = controls.sortKey === sortKey;
   return (
@@ -141,6 +144,7 @@ function SortableHead({ label, sortKey, controls, align }) {
   );
 }
 
+// Barra de búsqueda + selector de tamaño de página, reutilizada por ambas tablas
 function TableToolbar({ searchPlaceholder, controls }) {
   return (
     <div className="insights-table-toolbar">
@@ -173,6 +177,7 @@ function TableToolbar({ searchPlaceholder, controls }) {
   );
 }
 
+// Controles de paginación (anterior/siguiente); se oculta si no hay resultados
 function TablePagination({ controls }) {
   if (!controls.totalCount) return null;
 
@@ -255,6 +260,7 @@ export default function InsightsTab({ moodleSource, platformName, lightTheme = f
     };
   }, [moodleSource]);
 
+  // Dataset del gráfico de categorías con más cursos
   const categoryChartData = useMemo(() => {
     if (!data?.topCategories?.length) return null;
 
@@ -274,6 +280,7 @@ export default function InsightsTab({ moodleSource, platformName, lightTheme = f
     };
   }, [data, chartBarColor, chartBarBorder]);
 
+  // Dataset del gráfico de cursos con mejor promedio de calificación
   const gradeChartData = useMemo(() => {
     if (!data?.topGradedCourses?.length) return null;
 

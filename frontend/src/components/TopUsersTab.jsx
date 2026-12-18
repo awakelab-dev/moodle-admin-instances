@@ -21,6 +21,7 @@ const CHART_FONT_FAMILY = "'Poppins', sans-serif";
 const USER_BAR_COLOR = '#19F7F1';
 const USER_BORDER_COLOR = '#01264C';
 
+// Recorta nombres largos para que no desborden el eje del gráfico
 function truncateLabel(value, maxLength = 26) {
   if (!value) return '';
   return value.length > maxLength ? `${value.slice(0, maxLength - 1)}…` : value;
@@ -36,6 +37,7 @@ export default function TopUsersTab({ moodleSource, platformName, lightTheme = f
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  // Carga el top de usuarios al cambiar de plataforma; aborta el set si se desmonta antes de responder
   useEffect(() => {
     let isMounted = true;
 
@@ -71,6 +73,7 @@ export default function TopUsersTab({ moodleSource, platformName, lightTheme = f
     };
   }, [moodleSource]);
 
+  // Construye el dataset de Chart.js solo cuando cambian los usuarios
   const chartData = useMemo(() => {
     if (!users.length) return null;
 

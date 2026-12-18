@@ -21,6 +21,7 @@ export default function ReglasCondicionalesTab({ course }) {
     load();
   }, [course.id]);
 
+  // Muestra un aviso temporal (éxito o error) que desaparece solo
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 5000);
@@ -33,6 +34,7 @@ export default function ReglasCondicionalesTab({ course }) {
     return err.status === 400;
   }
 
+  // Trae cursos de la plataforma (para el selector de origen) y las reglas condicionales vigentes
   async function load() {
     try {
       const cs = await getAttendanceMoodleCourses(course.platformId);
@@ -54,6 +56,7 @@ export default function ReglasCondicionalesTab({ course }) {
     }
   }
 
+  // Crea una regla de inscripción condicional usando el curso origen elegido
   async function handleCreate() {
     if (!sourceCourseId) return;
     try {
@@ -69,6 +72,7 @@ export default function ReglasCondicionalesTab({ course }) {
     }
   }
 
+  // Elimina una regla condicional por su id de instancia en Moodle
   async function handleDelete(instanceId) {
     try {
       await deleteAttendanceConditionalRule(course.platformId, instanceId);

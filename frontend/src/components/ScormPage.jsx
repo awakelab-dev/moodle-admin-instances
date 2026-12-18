@@ -14,6 +14,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import ConfirmDialog from './ConfirmDialog';
 
+// Componente principal: gestión (listar/subir/eliminar/reproducir) de paquetes SCORM
 export default function ScormPage() {
   const [packages, setPackages] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -26,15 +27,18 @@ export default function ScormPage() {
   const [lastReport, setLastReport] = useState(null);
   const fileInputRef = useRef(null);
 
+  // Muestra un mensaje toast temporal (éxito o error)
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 4000);
   }
 
+  // Carga inicial de la lista de paquetes al montar
   useEffect(() => {
     load();
   }, []);
 
+  // Trae la lista de paquetes SCORM desde el backend
   function load() {
     setLoading(true);
     getScormPackages()
@@ -43,6 +47,8 @@ export default function ScormPage() {
       .finally(() => setLoading(false));
   }
 
+  // Sube el .zip seleccionado; si optimize está activo, el backend reporta los
+  // cambios aplicados (estructura/imágenes) en optimizeReport
   async function handleUpload(e) {
     e.preventDefault();
     if (!file) {
@@ -66,6 +72,7 @@ export default function ScormPage() {
     }
   }
 
+  // Confirma y ejecuta la eliminación del paquete marcado (borra también sus archivos en S3)
   async function handleDelete() {
     if (!deleteTarget) return;
     try {
@@ -103,6 +110,7 @@ export default function ScormPage() {
         </div>
       </div>
 
+      {/* Toast flotante con el mensaje de éxito/error */}
       {msg && (
         <div style={{ position: 'fixed', bottom: '1.25rem', right: '1.25rem', zIndex: 50, maxWidth: 420 }}>
           <Alert variant={msg.type === 'error' ? 'destructive' : 'success'}>
@@ -145,6 +153,7 @@ export default function ScormPage() {
         </form>
       </Card>
 
+      {/* Detalle de la optimización del último paquete subido (si aplica) */}
       {lastReport && (
         <Card className="p-4">
           <p className="eyebrow">Resultado de la optimización</p>
@@ -158,6 +167,7 @@ export default function ScormPage() {
         </Card>
       )}
 
+      {/* Estados: cargando / lista vacía / tabla de paquetes */}
       {loading ? (
         <p className="empty">Cargando paquetes…</p>
       ) : !packages.length ? (

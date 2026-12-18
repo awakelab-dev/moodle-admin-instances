@@ -21,6 +21,7 @@ export class AttendanceAccessService {
     return new MoodleClient(platform.url, platform.attendanceToken || platform.token);
   }
 
+  // Carga el curso junto con su plataforma Moodle asociada (1 sola consulta).
   async getPlatformForCourse(courseId: string) {
     const course = await this.prisma.attendanceCourse.findUnique({
       where: { id: courseId },
@@ -30,6 +31,7 @@ export class AttendanceAccessService {
     return course;
   }
 
+  // Igual que getPlatformForCourse pero partiendo del itinerario.
   async getPlatformForItinerary(itineraryId: string) {
     const itinerary = await this.prisma.attendanceItinerary.findUnique({
       where: { id: itineraryId },
@@ -96,6 +98,7 @@ export class AttendanceAccessService {
     });
   }
 
+  // Lista plana de IDs de itinerario asignados a un usuario (para pintar checkboxes).
   async listUserItineraryAccess(userId: string) {
     const rows = await this.prisma.attendanceUserItineraryAccess.findMany({ where: { userId } });
     return rows.map((r) => r.itineraryId);

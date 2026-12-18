@@ -3,6 +3,8 @@ import { cva } from "class-variance-authority";
 
 import { cn } from "@/lib/utils"
 
+// Wrapper de un <div> plano (sin primitiva de Radix), para etiquetas pequeñas.
+// Variantes vía cva: default, secondary, destructive, success, outline.
 const badgeVariants = cva(
   "inline-flex items-center rounded-control border px-2.5 py-0.5 text-xs font-bold transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-background",
   {

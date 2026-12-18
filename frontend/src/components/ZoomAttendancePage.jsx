@@ -39,49 +39,58 @@ const THRESHOLDS = [
 // fue" y hundirían el % de asistencia de todo el curso.
 const SHORT_SESSION_MINUTES = 15;
 
+// Etiquetas visuales según el estado de sincronización de asistencia de la plataforma
 const STATUS_LABELS = {
   ok: { label: 'Conectada', variant: 'secondary' },
   plugin_missing: { label: 'Sin plugin', variant: 'outline' },
   error: { label: 'Error', variant: 'destructive' },
 };
 
+// Fecha + hora corta en formato chileno (dd/mm/aa hh:mm)
 function formatDateTime(value) {
   if (!value) return '—';
   const d = new Date(value);
   return `${d.toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: '2-digit' })} ${d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
+// Solo día/mes, para encabezados de columnas de sesión (ahorra espacio)
 function formatShortDate(value) {
   const d = new Date(value);
   return d.toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit' });
 }
 
+// Solo hora:minuto
 function formatTime(value) {
   return new Date(value).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 }
 
+// Segundos conectado → texto legible ("45 min" o "1 h 20 min")
 function formatMinutes(seconds) {
   const m = Math.round((seconds || 0) / 60);
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
+// Si threshold es 0 basta con haberse conectado algo; si no, hay que llegar al % exigido
 function isPresent(pct, threshold) {
   if (pct === undefined || pct === null) return false;
   return threshold === 0 ? pct > 0 : pct >= threshold;
 }
 
+// Clase CSS de la celda de asistencia: ausente / presente / parcial (conectado pero bajo el umbral)
 function cellClass(pct, threshold) {
   if (pct === undefined || pct === null) return 'att-cell att-cell-absent';
   return isPresent(pct, threshold) ? 'att-cell att-cell-present' : 'att-cell att-cell-partial';
 }
 
+// Etiqueta de rol para participantes que no son alumnos (docentes, invitados, etc.)
 function roleLabel(roles) {
   if (!roles?.length) return 'Sin matrícula';
   if (roles.some((r) => /teacher/i.test(r))) return 'Docente';
   return roles.join(', ');
 }
 
+// Página principal: lista plataformas → cursos → hoja de asistencia → detalle de sesión
 export default function ZoomAttendancePage({ userRole }) {
   const isAdmin = userRole === 'admin';
   const [platforms, setPlatforms] = useState([]);
@@ -97,11 +106,13 @@ export default function ZoomAttendancePage({ userRole }) {
   const [confirmFull, setConfirmFull] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
+  // Muestra un mensaje flotante que se autodestruye a los 5s
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 5000);
   }
 
+  // Carga plataformas; las ordena dejando primero las que tienen sesiones registradas
   function loadPlatforms(keepSelection = true) {
     return getZoomAttendancePlatforms()
       .then((data) => {
@@ -111,6 +122,7 @@ export default function ZoomAttendancePage({ userRole }) {
             formatPlatformDisplayName(a.name).localeCompare(formatPlatformDisplayName(b.name)),
         );
         setPlatforms(sorted);
+        // Si no hay selección previa, elige la primera plataforma con sesiones
         if (!keepSelection || !platformId) {
           const first = sorted.find((p) => p.sessionsCount > 0) || sorted[0];
           if (first) setPlatformId(first.id);
@@ -119,6 +131,7 @@ export default function ZoomAttendancePage({ userRole }) {
       .catch((err) => flash(err.message, 'error'));
   }
 
+  // Carga inicial de plataformas al montar
   useEffect(() => {
     loadPlatforms(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -126,12 +139,14 @@ export default function ZoomAttendancePage({ userRole }) {
 
   const platform = platforms.find((p) => p.id === platformId);
 
+  // Cambiar de plataforma resetea la navegación a curso/sesión
   function selectPlatform(id) {
     setPlatformId(id);
     setCourse(null);
     setSessionId(null);
   }
 
+  // Lanza la sincronización contra Moodle (full = resincronizar todo desde cero)
   async function runSync(full) {
     if (!platformId) return;
     setSyncing(true);
@@ -153,6 +168,7 @@ export default function ZoomAttendancePage({ userRole }) {
     }
   }
 
+  // Construye las migas de pan según el nivel de navegación actual
   const breadcrumb = [{ label: 'Cursos', onClick: course ? () => { setCourse(null); setSessionId(null); } : undefined }];
   if (course) {
     breadcrumb.push({ label: course.courseName, onClick: sessionId ? () => setSessionId(null) : undefined });
@@ -160,6 +176,7 @@ export default function ZoomAttendancePage({ userRole }) {
   if (sessionId) breadcrumb.push({ label: 'Sesión' });
 
   const filters = { from, to };
+  // El select guarda el umbral como string; se necesita numérico para comparar %
   const thresholdNum = Number(threshold);
 
   return (
@@ -309,6 +326,7 @@ export default function ZoomAttendancePage({ userRole }) {
   );
 }
 
+// Listado de cursos con sesiones de Zoom de la plataforma seleccionada
 function CoursesList({ platformId, filters, onOpen, flash }) {
   const [courses, setCourses] = useState(null);
   const [search, setSearch] = useState('');
@@ -323,6 +341,7 @@ function CoursesList({ platformId, filters, onOpen, flash }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Filtro de búsqueda local sobre nombre, código corto y categoría
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
     return (courses || []).filter(
@@ -373,6 +392,7 @@ function CoursesList({ platformId, filters, onOpen, flash }) {
   );
 }
 
+// Hoja de asistencia de un curso: alumnos × sesiones, con totales y export a Excel
 function CourseSheet({ platformId, course, filters, threshold, hideShort, onOpenSession, flash }) {
   const [data, setData] = useState(null);
   const [showOthers, setShowOthers] = useState(false);
@@ -384,10 +404,13 @@ function CourseSheet({ platformId, course, filters, threshold, hideShort, onOpen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Recalcula agregados cada vez que cambian el umbral o el filtro de sesiones cortas
   const view = useMemo(() => {
     if (!data) return null;
+    // Oculta sesiones cortas (ver SHORT_SESSION_MINUTES) si el usuario lo pidió
     const sessions = data.sessions.filter((s) => !hideShort || s.durationMinutes >= SHORT_SESSION_MINUTES);
     const hiddenCount = data.sessions.length - sessions.length;
+    // Calcula asistidas/tasa/segundos conectado de una persona sobre las sesiones visibles
     const summarize = (row) => {
       const attended = sessions.filter((s) => isPresent(row.perSession[s.id], threshold)).length;
       const seconds = sessions.reduce(
@@ -397,8 +420,10 @@ function CourseSheet({ platformId, course, filters, threshold, hideShort, onOpen
       return { ...row, attended, rate: sessions.length ? attended / sessions.length : 0, visibleSeconds: seconds };
     };
     const students = data.students.map(summarize);
+    // "Otros" (docentes, invitados) solo se muestran si realmente se conectaron a alguna sesión visible
     const others = data.others.map(summarize).filter((o) => o.attended > 0 || sessions.some((s) => o.perSession[s.id]));
     const avgRate = students.length ? students.reduce((sum, s) => sum + s.rate, 0) / students.length : 0;
+    // Cuántos alumnos estuvieron presentes en cada sesión (para la fila de totales)
     const presentPerSession = sessions.map(
       (s) => students.filter((st) => isPresent(st.perSession[s.id], threshold)).length,
     );
@@ -408,6 +433,7 @@ function CourseSheet({ platformId, course, filters, threshold, hideShort, onOpen
 
   if (!data || !view) return <p className="empty">Cargando hoja de asistencia…</p>;
 
+  // Exporta la hoja de asistencia visible (alumnos + otros) a un .xlsx
   function exportXlsx() {
     const columns = [
       { header: 'Alumno', key: 'alumno', width: 30 },
@@ -421,6 +447,7 @@ function CourseSheet({ platformId, course, filters, threshold, hideShort, onOpen
       { header: '% asistencia', key: 'pct', width: 12 },
       { header: 'Tiempo conectado (min)', key: 'minutos', width: 14 },
     ];
+    // Fila base de una persona + una columna por sesión con su % de conexión
     const toRow = (r) => {
       const row = { alumno: r.name, email: r.email, asistidas: `${r.attended}/${view.sessions.length}`, pct: Math.round(r.rate * 100), minutos: Math.round(r.visibleSeconds / 60) };
       view.sessions.forEach((s, i) => {
@@ -531,6 +558,7 @@ function CourseSheet({ platformId, course, filters, threshold, hideShort, onOpen
   );
 }
 
+// Fila de la hoja de asistencia: una persona, una celda por sesión
 function SheetRow({ row, sessions, threshold, subtitle }) {
   return (
     <tr>
@@ -555,6 +583,7 @@ function SheetRow({ row, sessions, threshold, subtitle }) {
   );
 }
 
+// Detalle de una sesión concreta: quién entró, cuándo y cuánto tiempo estuvo conectado
 function SessionDetail({ sessionId, threshold, flash }) {
   const [data, setData] = useState(null);
 
@@ -570,6 +599,7 @@ function SessionDetail({ sessionId, threshold, flash }) {
   const students = data.people.filter((p) => p.isStudent);
   const present = students.filter((p) => isPresent(p.pct, threshold)).length;
 
+  // Exporta el detalle de la sesión (conectados + ausentes) a un .xlsx
   function exportXlsx() {
     downloadXlsx({
       filename: `sesion-${new Date(data.startTime).toISOString().slice(0, 10)}-${data.courseId}.xlsx`,
@@ -681,6 +711,7 @@ function SessionDetail({ sessionId, threshold, flash }) {
   );
 }
 
+// Tarjeta simple de etiqueta + valor (y opcionalmente un detalle secundario)
 function Metric({ label, value, hint }) {
   return (
     <div className="cs-metric">

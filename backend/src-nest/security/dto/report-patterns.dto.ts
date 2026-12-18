@@ -28,6 +28,7 @@ class SuspiciousPatternDto {
   @IsObject()
   detailJson?: Record<string, unknown>;
 
+  // Severidad calculada por el analyzer del plugin, no por este backend
   @IsIn(['low', 'medium', 'high'])
   riskLevel: string;
 

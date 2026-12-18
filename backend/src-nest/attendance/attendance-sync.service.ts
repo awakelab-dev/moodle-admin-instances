@@ -23,6 +23,7 @@ interface UserAgg {
   diasDetalle: DayItem[];
 }
 
+// Normaliza claves de usuario (username/id) para que coincidan sin importar mayúsculas/espacios
 const normKey = (v: any) => String(v ?? '').trim().toLowerCase();
 
 // Puerto función a función de `GET /api/dailystats/:courseId` del original
@@ -49,6 +50,7 @@ export class AttendanceSyncService {
     private defaults: AttendanceDefaultsService,
   ) {}
 
+  // Punto de entrada principal: recalcula y persiste la asistencia de un curso completo desde Moodle
   async syncCourse(courseId: string, currentUser: PublicUser) {
     const course = await this.access.getPlatformForCourse(courseId);
     await this.access.assertCourseAllowed(currentUser, course);
@@ -78,6 +80,7 @@ export class AttendanceSyncService {
       })).map((m) => [m.userId, m.username]),
     );
 
+    // Construye el agregado inicial por usuario a partir de la matrícula; el grupo tomado aquí es solo el primero reportado por Moodle
     for (const u of enrolled) {
       const uname = normKey(u?.username) || normKey(knownUsernames.get(Number(u?.id))) || normKey(u?.id);
       if (!uname) continue;
@@ -148,6 +151,7 @@ export class AttendanceSyncService {
       // enrol_courseapproval puede no estar instalado — no es un error.
     }
 
+    // Agrupa timestamps de acceso por día calendario (huso Madrid), acumulando min/max y lista de eventos del día
     const registrarEvento = (agg: UserAgg, tsMs: number) => {
       const fecha = madridDateKey(tsMs);
       let dia = agg.diasDetalle.find((d) => d.fecha === fecha);
@@ -214,6 +218,7 @@ export class AttendanceSyncService {
       }
     }
 
+    // Aplica horario/umbral de inactividad por grupo (si hay regla) o el del curso, y recalcula minutos reales por día
     for (const agg of byUser.values()) {
       const rule = agg.moodleGroupId != null ? ruleByGroupId.get(agg.moodleGroupId) : undefined;
       const horario = rule?.scheduleTime || horarioCursoDefault;
@@ -228,6 +233,7 @@ export class AttendanceSyncService {
     // como ausente en informes y en la API, no desaparecer.
     const results = Array.from(byUser.values());
 
+    // Reemplaza todos los resultados previos del curso en una sola transacción (delete+insert atómico)
     await this.prisma.$transaction(async (tx) => {
       await tx.attendanceResult.deleteMany({ where: { courseId } });
       for (const agg of results) {
@@ -259,6 +265,7 @@ export class AttendanceSyncService {
     return { processed: results.length, courseId };
   }
 
+  // Pagina el informe Report Builder y filtra solo filas del curso buscado, descartando accesos "never/nunca" o no parseables
   private async fetchReportRows(client: any, reportId: number, courseShortname: string) {
     const pageSize = 1000;
     let page = 0;
@@ -338,6 +345,7 @@ export class AttendanceSyncService {
     srcGroups.forEach((g: any, i: number) => { memberParams[`groupids[${i}]`] = g.id; });
     const membersByGroup: any[] = await client.call('core_group_get_group_members', memberParams);
 
+    // Solo interesan los miembros del grupo origen que están entre los userIds a procesar
     const relevantByGroup = new Map<number, number[]>();
     for (const m of membersByGroup || []) {
       const relevant = (m.userids || []).map(Number).filter((uid: number) => userIdSet.has(uid));
@@ -345,12 +353,14 @@ export class AttendanceSyncService {
     }
     if (relevantByGroup.size === 0 && !preCreate) return summary;
 
+    // Los grupos se emparejan por nombre (Moodle no comparte ids de grupo entre cursos)
     const destGroups: any[] = await client.call('core_group_get_course_groups', { courseid: destCourseId });
     const destIdByName = new Map<string, number>();
     (destGroups || []).forEach((g: any) => destIdByName.set(g.name, g.id));
 
     const srcGroupById = new Map(srcGroups.map((g: any) => [Number(g.id), g]));
     const membersToAdd: { groupid: number; userid: number }[] = [];
+    // preCreate: procesa todos los grupos del origen aunque no tengan miembros relevantes todavía
     const groupIdsToProcess: number[] = preCreate ? srcGroups.map((g: any) => Number(g.id)) : Array.from(relevantByGroup.keys());
 
     for (const srcGroupId of groupIdsToProcess) {
@@ -358,6 +368,7 @@ export class AttendanceSyncService {
       if (!srcGroup) continue;
       let destGroupId = destIdByName.get(srcGroup.name);
       if (!destGroupId) {
+        // El grupo no existe aún en destino por ese nombre: se crea igual que en origen
         const created: any = await client.call('core_group_create_groups', {
           'groups[0][courseid]': destCourseId,
           'groups[0][name]': srcGroup.name,

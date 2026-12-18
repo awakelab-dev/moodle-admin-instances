@@ -41,6 +41,8 @@ import { AttendanceWriteGuard } from './attendance-write.guard';
 // host sigue bloqueado — el proxy no es un proxy HTTP abierto.
 const TRUSTED_IMAGE_HOSTS = ['media.awakelab.world'];
 
+// Controller con todos los endpoints de Control Asistencia; el guard de escritura
+// aplica a nivel de clase y los roles por endpoint se afinan con @Roles()
 @Controller('attendance')
 @UseGuards(AttendanceWriteGuard)
 export class AttendanceController {
@@ -55,6 +57,7 @@ export class AttendanceController {
 
   // ───────────────────── Itinerarios ─────────────────────
 
+  // Lista itinerarios visibles para el usuario; attendance_user solo ve los que tiene asignados
   @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('itineraries')
   async listItineraries(@CurrentUser() user: PublicUser) {
@@ -70,6 +73,7 @@ export class AttendanceController {
     });
   }
 
+  // Solo roles admin pueden crear/editar/borrar itinerarios
   @Post('itineraries')
   @Roles('admin', 'attendance_admin')
   async createItinerary(@Body() dto: CreateItineraryDto) {
@@ -87,6 +91,7 @@ export class AttendanceController {
   @Delete('itineraries/:id')
   @Roles('admin', 'attendance_admin')
   async deleteItinerary(@Param('id') id: string) {
+    // Desvincula los cursos antes de borrar el itinerario para no dejar FKs huérfanas
     await this.prisma.attendanceCourse.updateMany({ where: { itineraryId: id }, data: { itineraryId: null } });
     await this.prisma.attendanceItinerary.delete({ where: { id } });
     return { ok: true };
@@ -94,6 +99,7 @@ export class AttendanceController {
 
   // ───────────────────── Cursos ─────────────────────
 
+  // Lista cursos filtrados por itinerario/plataforma según permisos del usuario
   @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses')
   async listCourses(@CurrentUser() user: PublicUser, @Query('itineraryId') itineraryId?: string) {
@@ -109,6 +115,7 @@ export class AttendanceController {
     });
   }
 
+  // Registra un curso de Moodle en Control Asistencia, resolviendo su imagen de portada
   @Post('courses/register')
   @Roles('admin', 'attendance_admin')
   async registerCourse(@Body() dto: RegisterCourseDto, @CurrentUser() user: PublicUser) {
@@ -183,6 +190,7 @@ export class AttendanceController {
     }
 
     const defaults = await this.defaults.get();
+    // Upsert por el par único (platformId, moodleCourseId): re-registrar un curso existente actualiza sus datos en vez de duplicarlo
     return this.prisma.attendanceCourse.upsert({
       where: { platformId_moodleCourseId: { platformId: dto.platformId, moodleCourseId: dto.moodleCourseId } },
       create: {
@@ -216,6 +224,7 @@ export class AttendanceController {
     return this.prisma.attendanceCourse.update({ where: { id }, data: dto });
   }
 
+  // Reordena cursos manualmente asignando sortOrder según la posición en el array recibido
   @Put('courses/order')
   @Roles('admin', 'attendance_admin')
   async reorderCourses(@Body() dto: ReorderCoursesDto) {
@@ -298,6 +307,7 @@ export class AttendanceController {
 
   // ───────────────────── Reglas de grupo + calendario ─────────────────────
 
+  // Lista grupos de Moodle del curso, con respaldo a reglas guardadas localmente si Moodle no responde
   @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses/:courseId/groups')
   async listMoodleGroups(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
@@ -358,6 +368,7 @@ export class AttendanceController {
     // El formulario envía fechas en formato "YYYY-MM-DD" (de un <input
     // type="date">), pero Prisma exige un DateTime ISO completo.
     const data = { ...dto, startDate: new Date(dto.startDate), endDate: new Date(dto.endDate) };
+    // Upsert por (courseId, moodleGroupId): un grupo solo puede tener una regla de asistencia
     return this.prisma.attendanceGroupRule.upsert({
       where: { courseId_moodleGroupId: { courseId, moodleGroupId: dto.moodleGroupId } },
       create: { courseId, ...data },
@@ -378,12 +389,14 @@ export class AttendanceController {
 
   // ───────────────────── Sincronización ─────────────────────
 
+  // Dispara la sincronización de asistencia del curso contra Moodle
   @Roles('admin', 'attendance_admin', 'attendance_user')
   @Post('courses/:courseId/sync')
   async syncCourse(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
     return this.sync.syncCourse(courseId, user);
   }
 
+  // Prueba una por una las funciones del Web Service de Moodle que necesita el módulo, para detectar permisos faltantes del token
   @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses/:courseId/diagnostics')
   async diagnostics(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
@@ -446,6 +459,7 @@ export class AttendanceController {
     return { ok: failing.length === 0, summary, results };
   }
 
+  // Devuelve el primer y último día con minutos sincronizados, para prellenar el selector de fechas del informe
   @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses/:courseId/activity-range')
   async activityRange(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
@@ -468,6 +482,7 @@ export class AttendanceController {
 
   // ───────────────────── Informes ─────────────────────
 
+  // Informe semanal: devuelve JSON (preview) o genera el Excel según el query param "format"
   @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses/:courseId/reports/weekly')
   async weeklyReport(
@@ -499,6 +514,7 @@ export class AttendanceController {
     return res.json({ ok: true, data });
   }
 
+  // Informe diario: devuelve JSON (preview) o genera el Excel según el query param "format"
   @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses/:courseId/reports/daily')
   async dailyReport(
@@ -523,6 +539,7 @@ export class AttendanceController {
 
   // ───────────────────── Inscripción masiva/condicional ─────────────────────
 
+  // Endpoints de inscripción masiva y condicional: delegan toda la lógica en AttendanceEnrolmentService
   @Roles('admin', 'attendance_admin')
   @Get('platforms/:platformId/moodle-courses')
   async moodleCourses(@Param('platformId') platformId: string, @CurrentUser() user: PublicUser) {
@@ -583,6 +600,7 @@ export class AttendanceController {
     return this.access.listUserItineraryAccess(userId);
   }
 
+  // Reemplaza el conjunto completo de itinerarios visibles para un attendance_user
   @Roles('admin', 'attendance_admin')
   @Put('attendance-users/:userId/itineraries')
   async setUserItineraryAccess(@Param('userId') userId: string, @Body() dto: SetUserItineraryAccessDto) {
@@ -597,6 +615,7 @@ export class AttendanceController {
     return this.defaults.get();
   }
 
+  // Valores por defecto (minutos mínimos, umbral, horario, entidad, etc.) usados cuando un curso/regla no los define
   @Roles('admin', 'attendance_admin')
   @Put('defaults')
   async updateDefaults(@Body() dto: Record<string, any>) {

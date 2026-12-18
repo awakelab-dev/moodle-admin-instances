@@ -26,6 +26,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
+// Registra los elementos de Chart.js que usan los gráficos de línea y barras
 ChartJS.register(
   CategoryScale,
   LinearScale,
@@ -47,6 +48,7 @@ const GROUP_BY_OPTIONS = [
   { value: 'year', label: 'Año' },
 ];
 
+// Color de barra según si el margen del período es negativo o positivo
 function getMarginColor(value) {
   return value < 0 ? '#34547A' : '#4E7EA5';
 }
@@ -57,6 +59,7 @@ function getMarginColor(value) {
 // configuración financiera completa, para no falsear el margen con meses sin cobro.
 function buildGroupedPoints(points, groupBy) {
   if (groupBy === 'month') {
+    // Sin agrupar: cada snapshot mensual pasa casi tal cual, solo normalizado
     return points.map((point) => ({
       ...point,
       key: point.month,
@@ -71,6 +74,7 @@ function buildGroupedPoints(points, groupBy) {
     }));
   }
 
+  // Acumulador por clave de período (trimestre o año)
   const groups = new Map();
 
   points.forEach((point) => {
@@ -78,6 +82,7 @@ function buildGroupedPoints(points, groupBy) {
     const pointHasFinancialConfig = Boolean(point.hasFinancialConfig);
     const existing = groups.get(key);
 
+    // Primer mes del período: se crea el grupo con sus valores iniciales
     if (!existing) {
       groups.set(key, {
         ...point,
@@ -95,6 +100,8 @@ function buildGroupedPoints(points, groupBy) {
       return;
     }
 
+    // Mes siguiente del mismo período: se actualiza con el snapshot más reciente
+    // (totalGb queda con el último valor, no se suma) y se acumulan montos financieros
     existing.totalGb = Number(point.totalGb || 0);
     existing.month = point.month;
     existing.currency = point.currency || existing.currency;
@@ -109,6 +116,8 @@ function buildGroupedPoints(points, groupBy) {
     }
   });
 
+  // hasPartialFinancialConfig marca períodos donde solo algunos meses tenían
+  // configuración financiera, para avisar que el margen mostrado es incompleto
   return Array.from(groups.values()).map((group) => ({
     ...group,
     income: group.financialMonthsCount > 0 ? group.income : null,
@@ -121,12 +130,14 @@ function buildGroupedPoints(points, groupBy) {
   }));
 }
 
+// Texto del encabezado según la granularidad elegida
 function getViewDescription(groupBy) {
   if (groupBy === 'quarter') return 'Evolución trimestral';
   if (groupBy === 'year') return 'Evolución anual';
   return 'Evolución mensual';
 }
 
+// Descripción del gráfico de almacenamiento según granularidad
 function getStorageDescription(groupBy) {
   if (groupBy === 'quarter') {
     return 'Evolución del contenido total almacenado al cierre de cada trimestre.';
@@ -139,6 +150,7 @@ function getStorageDescription(groupBy) {
   return 'Evolución del contenido total almacenado por mes.';
 }
 
+// Descripción del gráfico de margen; aclara el supuesto de costo fijo de USD 1/GB
 function getMarginDescription(groupBy) {
   if (groupBy === 'quarter') {
     return 'Margen acumulado por trimestre calculado a partir del cobro fijo y un costo global de USD 1 por GB.';
@@ -152,10 +164,12 @@ function getMarginDescription(groupBy) {
 }
 
 export default function PlatformHistoryTab({ moodleSource, platformName, userRole, lightTheme = false }) {
+  // Paleta de los gráficos: se adapta si la pestaña se muestra en tema claro
   const chartTextColor = lightTheme ? '#011932' : '#C9D6EA';
   const chartTooltipBg = lightTheme ? '#FFFFFF' : '#01264C';
   const chartTooltipText = lightTheme ? '#011932' : '#FFFFFF';
 
+  // Granularidad de la vista (mes/trimestre/año) y rango de períodos seleccionado
   const [groupBy, setGroupBy] = useState('month');
   const [rangeStartKey, setRangeStartKey] = useState('');
   const [rangeEndKey, setRangeEndKey] = useState('');
@@ -164,6 +178,8 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  // Carga resumen actual + histórico al cambiar de plataforma; isMounted evita
+  // actualizar el estado si el componente se desmontó antes de que responda la API
   useEffect(() => {
     let isMounted = true;
 
@@ -209,6 +225,7 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
   }, [moodleSource]);
 
 
+  // Snapshots mensuales ordenados cronológicamente (la API no garantiza el orden)
   const allPoints = useMemo(
     () =>
       [...(history?.points || [])].sort((a, b) =>
@@ -217,11 +234,13 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
     [history]
   );
 
+  // Puntos agrupados según la granularidad elegida (mes/trimestre/año)
   const groupedPoints = useMemo(
     () => buildGroupedPoints(allPoints, groupBy),
     [allPoints, groupBy]
   );
 
+  // Opciones para los selectores "Desde"/"Hasta"
   const periodOptions = useMemo(
     () =>
       groupedPoints.map((point) => ({
@@ -231,6 +250,7 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
     [groupedPoints]
   );
 
+  // Al cambiar granularidad o plataforma, resetea el rango para cubrir todo el histórico
   useEffect(() => {
     if (!groupedPoints.length) {
       setRangeStartKey('');
@@ -242,6 +262,8 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
     setRangeEndKey(groupedPoints[groupedPoints.length - 1].key);
   }, [groupBy, moodleSource, groupedPoints]);
 
+  // Recorta groupedPoints al rango seleccionado; normaliza índices por si el usuario
+  // elige "Desde" posterior a "Hasta" o alguna clave ya no existe en la lista
   const filteredPoints = useMemo(
     () => {
       if (!groupedPoints.length) return [];
@@ -258,6 +280,7 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
     [groupedPoints, rangeEndKey, rangeStartKey]
   );
 
+  // Las stat cards priorizan el summary en vivo y caen al último snapshot como respaldo
   const effectiveCurrency = summary?.currency || history?.currency || 'CLP';
   const latestPoint = allPoints.length ? allPoints[allPoints.length - 1] : null;
   const currentStorageGb = summary?.totalGb ?? latestPoint?.totalGb ?? 0;
@@ -277,6 +300,8 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
       : filteredPoints.length === 1
         ? filteredPoints[0].label
         : `${filteredPoints[0].label} → ${filteredPoints[filteredPoints.length - 1].label}`;
+  // marginReady: hay al menos un período con datos financieros para graficar
+  // marginHasGaps: algunos períodos del rango no tienen margen completo (se avisa al usuario)
   const marginReady = filteredPoints.some((point) => hasMarginData(point));
   const marginHasGaps = filteredPoints.some(
     (point) => !point.hasFinancialConfig || point.hasPartialFinancialConfig
@@ -291,6 +316,7 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
         ? 'Margen anual'
         : 'Margen mensual';
 
+  // Dataset del gráfico de línea (Chart.js) con el almacenamiento histórico
   const storageHistoryData = useMemo(
     () => ({
       labels: filteredPoints.map((point) => point.label),
@@ -313,6 +339,8 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
     [filteredPoints]
   );
 
+  // Dataset del gráfico de barras de margen; usa null (no 0) cuando falta
+  // configuración financiera para que Chart.js deje el hueco visualmente
   const marginHistoryData = useMemo(
     () => ({
       labels: filteredPoints.map((point) => point.label),
@@ -336,9 +364,11 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
     [filteredPoints, marginDatasetLabel]
   );
 
+  // Nombre formateado; si el histórico aún no trae platformName, usa el prop recibido
   const displayPlatformName =
     formatPlatformDisplayName(history?.platformName) || platformName;
 
+  // Estados tempranos de carga/error antes de renderizar el contenido completo
   if (loading) return <p className="empty">Cargando histórico…</p>;
   if (error) return <p className="empty error">{error}</p>;
 
@@ -354,6 +384,7 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
               {displayPlatformName || 'seleccionada'}.
             </p>
           </div>
+          {/* Controles de granularidad, rango Desde/Hasta y atajo "Todo" */}
           <div className="history-filter-panel">
             <div className="history-filter-group">
               <span className="chart-filter-label">Vista</span>
@@ -435,6 +466,7 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
           Rango: <strong>{selectedPeriodLabel}</strong>
         </p>
 
+        {/* Tarjetas con los valores actuales (no filtrados por el rango elegido) */}
         <div className="stats-grid">
           <div className="stat-box stat-box-total">
             <div className="stat-label">Almacenamiento actual</div>
@@ -474,6 +506,7 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
           )}
         </div>
 
+        {/* Aviso cuando la plataforma aún no tiene cobro mensual configurado */}
         {!summary?.hasFinancialConfig && (
           <div className="history-note history-note-warning">
             Configura el monto mensual para habilitar el cálculo de margen actual y
@@ -482,6 +515,7 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
         )}
       </div>
 
+      {/* Sin snapshots aún no hay nada que graficar */}
       {allPoints.length === 0 ? (
         <p className="empty">
           Aún no hay snapshots mensuales para{' '}
@@ -498,6 +532,7 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
                 <p className="panel-description">{storageChartDescription}</p>
               </div>
             </div>
+            {/* Gráfico 1: evolución del almacenamiento */}
             <div className="chart-container">
               <Line
                 data={storageHistoryData}
@@ -562,6 +597,7 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
               </div>
             </div>
 
+            {/* Gráfico 2: margen por período; solo se muestra si hay datos financieros */}
             {marginReady ? (
               <div className="chart-container">
                 <Bar
@@ -577,6 +613,7 @@ export default function PlatformHistoryTab({ moodleSource, platformName, userRol
                         bodyColor: chartTooltipText,
                         padding: 12,
                         callbacks: {
+                          // Tooltip de la barra: distingue margen completo vs. parcial vs. sin datos
                           label: (context) => {
                             const point = filteredPoints[context.dataIndex];
                             if (!hasMarginData(point)) {

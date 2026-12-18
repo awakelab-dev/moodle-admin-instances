@@ -136,6 +136,8 @@ export default function CourseSizeTab({ moodleSource, platformName, lightTheme =
   }, [moodleSource]);
 
 
+  // Aplana categorías/cursos en una sola lista y calcula el total de bytes
+  // por curso (contenido + backups + entregas + foros) para ordenar/filtrar
   const allCourses = useMemo(() => {
     if (!data || !data.categories?.length) return [];
     const list = [];
@@ -223,6 +225,7 @@ export default function CourseSizeTab({ moodleSource, platformName, lightTheme =
   const breakdownSourceLabel =
     breakdownData?.source === 'cache' ? 'Detalle cargado desde caché' : 'Detalle recalculado en vivo';
 
+  // Dataset del gráfico: solo los 10 cursos con más almacenamiento, apilado por tipo
   const chartData = useMemo(() => {
     if (!allCourses.length) return null;
 
@@ -265,6 +268,7 @@ export default function CourseSizeTab({ moodleSource, platformName, lightTheme =
     };
   }, [allCourses]);
 
+  // Filtra por término de búsqueda y ordena según la columna/dirección elegidas
   const tableCourses = useMemo(() => {
     let filtered = allCourses;
 
@@ -290,6 +294,7 @@ export default function CourseSizeTab({ moodleSource, platformName, lightTheme =
     });
   }, [allCourses, sortKey, sortDir, searchTerm]);
 
+  // Clic repetido en la misma columna invierte el orden; columna nueva empieza en "desc"
   function handleSort(key) {
     if (sortKey === key) {
       setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'));

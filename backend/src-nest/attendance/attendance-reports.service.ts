@@ -12,6 +12,7 @@ import type { PublicUser } from '../auth/auth.service';
 const DAY_NAMES = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const LOGO_PATH = path.join(__dirname, 'assets', 'logo.png');
 
+// Formatea un timestamp como hora HH:MM en zona horaria de Madrid
 function formatTimeMadrid(tsMs: number | null | undefined): string {
   if (!tsMs) return '--:--';
   const d = new Date(tsMs);
@@ -22,6 +23,7 @@ function formatTimeMadrid(tsMs: number | null | undefined): string {
   return `${h}:${m}`;
 }
 
+// Usa mediodía UTC para evitar que comparaciones de fecha crucen de día por desfase horario
 function dateKeyToUtcNoon(dateKey: string): Date {
   return new Date(dateKey + 'T12:00:00Z');
 }
@@ -40,11 +42,13 @@ export class AttendanceReportsService {
     private defaults: AttendanceDefaultsService,
   ) {}
 
+  // Carga curso + reglas por grupo + resultados de asistencia, aplicando filtros de grupo/alumno
   private async loadCourseAndResults(courseId: string, currentUser: PublicUser, groupId?: number, userQuery?: string) {
     const course = await this.access.getPlatformForCourse(courseId);
     await this.access.assertCourseAllowed(currentUser, course);
 
     const rules = await this.prisma.attendanceGroupRule.findMany({ where: { courseId } });
+    // Indexa reglas por moodleGroupId para lookup O(1) por alumno
     const ruleByGroupId = new Map(rules.map((r) => [r.moodleGroupId, r]));
 
     let results = await this.prisma.attendanceResult.findMany({
@@ -67,6 +71,7 @@ export class AttendanceReportsService {
     return { course, rules, ruleByGroupId, results };
   }
 
+  // Genera la vista previa (JSON) del informe semanal: minutos por día y estado APTO/NO APTO por alumno
   async weeklyPreview(courseId: string, currentUser: PublicUser, startDate: string, endDate: string, groupId?: number, userQuery?: string) {
     const defaults = await this.defaults.get();
     const { course, ruleByGroupId, results } = await this.loadCourseAndResults(courseId, currentUser, groupId, userQuery);
@@ -96,6 +101,7 @@ export class AttendanceReportsService {
         const fueraDeRango = (inicioG && currentD < inicioG) || (finG && currentD > finG);
         const esFeriado = feriados.includes(d.fechaStr);
         if (esFeriado || fueraDeRango) {
+          // -1 marca día no lectivo (feriado o fuera del rango del curso/grupo), no cuenta para el objetivo
           base[d.diaNombre] = -1;
           continue;
         }
@@ -110,12 +116,14 @@ export class AttendanceReportsService {
       if (diasHabiles === 0) {
         base.estado = 'N/A';
       } else {
+        // APTO si el total acumulado cubre el % del umbral sobre el objetivo total de días hábiles
         base.estado = total >= diasHabiles * objetivoDiario * (umbral / 100) ? 'APTO' : 'NO APTO';
       }
       return base;
     });
   }
 
+  // Genera el Excel de control de asistencia semanal (una hoja por grupo), replica el formato legado con ExcelJS
   async weeklyExcel(courseId: string, currentUser: PublicUser, startDate: string, endDate: string, groupId?: number, userQuery?: string): Promise<{ buffer: Buffer; filename: string }> {
     const defaults = await this.defaults.get();
     const { course, ruleByGroupId, results } = await this.loadCourseAndResults(courseId, currentUser, groupId, userQuery);
@@ -123,6 +131,7 @@ export class AttendanceReportsService {
     const haySabado = diasSemana.some((d) => d.diaNombre === 'Sábado');
 
     const wb = new ExcelJS.Workbook();
+    // Agrupa alumnos por moodleGroupId para generar una hoja por grupo
     const usersByGroup = new Map<number | null, { groupName: string; users: typeof results }>();
     for (const u of results) {
       const key = u.moodleGroupId ?? null;
@@ -137,6 +146,7 @@ export class AttendanceReportsService {
     const colMap: Record<number, string> = { 0: 'C', 1: 'D', 2: 'E', 3: 'F', 4: 'G', 5: 'H' };
 
     for (const [groupId2, { groupName, users: groupUsers }] of usersByGroup) {
+      // Excel limita nombres de hoja a 30 chars y prohíbe ciertos caracteres especiales
       const safeSheetName = groupName.replace(/[\/\\?*\]\[]/g, '').substring(0, 30) || 'Sin Grupo';
       const ws = wb.addWorksheet(safeSheetName);
       ws.columns = [{ width: 15 }, { width: 40 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 15 }];
@@ -157,6 +167,7 @@ export class AttendanceReportsService {
         }
       }
 
+      // El logo es opcional: si no existe el asset, se omite sin romper la generación
       if (fs.existsSync(LOGO_PATH)) {
         const logoId = wb.addImage({ filename: LOGO_PATH, extension: 'png' });
         ws.addImage(logoId, { tl: { col: 5, row: 0 }, ext: { width: 180, height: 60 } });
@@ -206,6 +217,7 @@ export class AttendanceReportsService {
       ws.getCell(`A${headerRowIdx}`).value = 'D.N.I.';
       ws.getCell(`B${headerRowIdx}`).value = 'NOMBRE Y APELLIDOS';
 
+      // Cabecera de columnas por día: muestra "FERIADO" en días no lectivos
       diasSemana.forEach((dia, index) => {
         const col = colMap[index];
         if (!col) return;
@@ -233,6 +245,7 @@ export class AttendanceReportsService {
         row.getCell(1).value = '';
         row.getCell(2).value = user.fullname.toUpperCase();
 
+        // Una celda por día: gris si no lectivo, verde si cumple objetivo, naranja si no llega
         diasSemana.forEach((dia, index) => {
           const colLetter = colMap[index];
           if (!colLetter) return;
@@ -271,6 +284,7 @@ export class AttendanceReportsService {
     return { buffer, filename: `Asistencia_${course.shortname}_${startDate}.xlsx` };
   }
 
+  // Genera la vista previa (JSON) del informe diario: entrada/salida/sesiones y cumplimiento por alumno
   async dailyPreview(courseId: string, currentUser: PublicUser, date: string, groupId?: number, userQuery?: string) {
     const defaults = await this.defaults.get();
     const { course, ruleByGroupId, results } = await this.loadCourseAndResults(courseId, currentUser, groupId, userQuery);
@@ -323,6 +337,7 @@ export class AttendanceReportsService {
         }
       }
 
+      // Día no lectivo anula estado/minutos aunque hubiera eventos registrados
       let estado = 'Ausente';
       let cumple = 'NO';
       if (esNoLectivo) {
@@ -338,6 +353,7 @@ export class AttendanceReportsService {
     });
   }
 
+  // Genera el Excel del informe diario con formato condicional por estado de cumplimiento
   async dailyExcel(courseId: string, currentUser: PublicUser, date: string, groupId?: number, userQuery?: string): Promise<{ buffer: Buffer; filename: string }> {
     const rows = await this.dailyPreview(courseId, currentUser, date, groupId, userQuery);
     const wb = new ExcelJS.Workbook();
@@ -361,6 +377,7 @@ export class AttendanceReportsService {
 
     for (const row of rows) {
       const dataRow = ws.addRow(row);
+      // Colorea la celda de estado: verde=cumple, rojo=ausente, naranja=presente pero no cumple objetivo
       const estadoCell = dataRow.getCell('estado');
       if (row.cumple === 'SI') {
         estadoCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF92D050' } };
@@ -384,6 +401,7 @@ export class AttendanceReportsService {
     return { buffer, filename: `Asistencia_Diaria_${course.shortname}_${date}.xlsx` };
   }
 
+  // Construye la lista de días lectivos (L-V, y sábado si algún grupo tiene horario de sábado) entre dos fechas
   private buildWeekDays(startDate: string, endDate: string, ruleByGroupId: Map<number, any>) {
     const haySabado = [...ruleByGroupId.values()].some((r) => (r.scheduleTime || '').toLowerCase().includes('sabado') || (r.scheduleTime || '').toLowerCase().includes('sábado'));
     const dias: { fechaStr: string; diaNombre: string }[] = [];

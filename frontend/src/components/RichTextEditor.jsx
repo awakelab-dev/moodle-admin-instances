@@ -162,6 +162,7 @@ const ButtonLink = Link.extend({
   },
 });
 
+// Botón de la barra de herramientas, resaltado cuando el formato ya está activo en el cursor
 function ToolbarButton({ active, onClick, children, title }) {
   return (
     <Button
@@ -169,6 +170,7 @@ function ToolbarButton({ active, onClick, children, title }) {
       variant={active ? 'secondary' : 'outline'}
       size="sm"
       title={title}
+      // preventDefault para que el botón no le quite el foco al editor al pulsarlo
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       style={{ padding: '0.25rem 0.6rem', height: 'auto', minWidth: 0 }}
@@ -178,6 +180,7 @@ function ToolbarButton({ active, onClick, children, title }) {
   );
 }
 
+// Componente principal: editor TipTap con barra de herramientas y soporte de placeholders
 const RichTextEditor = forwardRef(function RichTextEditor({ value, onChange, placeholder }, ref) {
   const editor = useEditor({
     // El Link de StarterKit se desactiva aquí (link: false) porque se
@@ -210,6 +213,7 @@ const RichTextEditor = forwardRef(function RichTextEditor({ value, onChange, pla
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, value]);
 
+  // Expone insertPlaceholder al padre (ver PlaceholderPicker) vía ref
   useImperativeHandle(ref, () => ({
     insertPlaceholder(key) {
       if (!editor) return;
@@ -217,11 +221,13 @@ const RichTextEditor = forwardRef(function RichTextEditor({ value, onChange, pla
     },
   }));
 
+  // TipTap inicializa el editor de forma asíncrona
   if (!editor) return null;
 
   return (
     <div className="rte-wrapper">
       <div className="rte-toolbar">
+        {/* Cada botón refleja el estado activo del formato bajo el cursor */}
         <ToolbarButton
           active={editor.isActive('bold')}
           title="Negrita"

@@ -13,6 +13,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
+// Devuelve el lunes de la semana de `date` (domingo cuenta como fin de la semana anterior)
 function mondayOf(date) {
   const d = new Date(date);
   const day = d.getDay();
@@ -21,12 +22,14 @@ function mondayOf(date) {
   return d.toISOString().slice(0, 10);
 }
 
+// Devuelve el viernes de la misma semana que un lunes dado
 function fridayOf(mondayStr) {
   const d = new Date(mondayStr + 'T12:00:00');
   d.setDate(d.getDate() + 4);
   return d.toISOString().slice(0, 10);
 }
 
+// Formatea una fecha ISO (yyyy-mm-dd) como dd/mm/yyyy para mostrar en pantalla
 function formatEs(isoDate) {
   const [y, m, d] = isoDate.split('-');
   return `${d}/${m}/${y}`;
@@ -37,6 +40,7 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
   const [courseId, setCourseId] = useState(initialCourse?.id || '');
   const [tab, setTab] = useState('weekly');
 
+  // Modo embebido (pestaña "Informes" dentro del detalle de curso): el curso viene fijo por props
   useEffect(() => {
     if (embedded && initialCourse?.id) setCourseId(initialCourse.id);
   }, [embedded, initialCourse?.id]);
@@ -56,11 +60,13 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
   const [msg, setMsg] = useState(null);
   const [activityRange, setActivityRange] = useState(null);
 
+  // Solo hace falta el selector de curso en la página independiente, no embebida
   useEffect(() => {
     if (embedded) return;
     getAttendanceCourses().then(setCourses).catch((err) => flash(err.message, 'error'));
   }, [embedded]);
 
+  // Al cambiar de curso, recarga grupos y el rango de fechas con datos sincronizados
   useEffect(() => {
     if (!courseId) {
       setGroups([]);
@@ -76,11 +82,13 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
     if (courseId) loadPreview();
   }, [courseId, tab]);
 
+  // Muestra un aviso temporal (éxito o error) que desaparece solo
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 5000);
   }
 
+  // Trae la vista previa (semanal o diaria según la pestaña activa) con los filtros aplicados
   async function loadPreview() {
     setLoading(true);
     try {
@@ -99,6 +107,7 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
     }
   }
 
+  // Descarga el mismo informe (semanal o diario) como Excel
   async function handleDownload() {
     const filters = { groupId: groupId || undefined, userQuery: userQuery || undefined };
     try {
@@ -109,6 +118,7 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
     }
   }
 
+  // Las columnas de día (lunes..viernes) son dinámicas: se infieren de las claves de la fila que no son metadatos fijos
   const weekDayKeys = weeklyRows.length > 0 ? Object.keys(weeklyRows[0]).filter((k) => !['nombre', 'grupo', 'totalSemana', 'estado', 'objetivo'].includes(k)) : [];
 
   return (
@@ -215,6 +225,7 @@ export default function ReportesAsistenciaPage({ initialCourse, embedded = false
                   <TableRow key={idx}>
                     <TableCell>{row.nombre}</TableCell>
                     <TableCell>{row.grupo}</TableCell>
+                    {/* El backend marca un día festivo con -1 en vez de minutos */}
                     {weekDayKeys.map((k) => <TableCell key={k}>{row[k] === -1 ? 'Feriado' : row[k]}</TableCell>)}
                     <TableCell>{row.totalSemana}</TableCell>
                     <TableCell>{row.estado}</TableCell>

@@ -1,11 +1,14 @@
 import { IsArray, IsInt, IsOptional, IsString, Min } from 'class-validator';
 
+// Actualización parcial de la configuración de asistencia de un curso (todos los campos opcionales)
 export class UpdateCourseSettingsDto {
+  // Minutos mínimos de conexión diaria para contar el día como asistido
   @IsOptional()
   @IsInt()
   @Min(1)
   minMinutes?: number;
 
+  // Porcentaje mínimo global de asistencia exigido (0-100 implícito por lógica de negocio)
   @IsOptional()
   @IsInt()
   @Min(0)
@@ -15,10 +18,12 @@ export class UpdateCourseSettingsDto {
   @IsString()
   totalHours?: string;
 
+  // Hora del día (formato libre, interpretada por el servicio) usada como corte para los cálculos diarios
   @IsOptional()
   @IsString()
   scheduleTime?: string;
 
+  // Fechas (ISO) excluidas del cálculo de asistencia por ser festivos
   @IsOptional()
   @IsArray()
   @IsString({ each: true })

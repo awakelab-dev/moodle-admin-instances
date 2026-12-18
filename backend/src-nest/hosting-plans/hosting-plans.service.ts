@@ -63,6 +63,8 @@ function computePriceWithIpc(
 export class HostingPlansService {
   constructor(private prisma: PrismaService) {}
 
+  // Calcula, para cada plan del catálogo, el precio del año pedido con y sin
+  // el último incremento de IPC aplicado.
   async listPlans(year?: number): Promise<HostingPlanWithPricing[]> {
     const targetYear = year || new Date().getFullYear();
     const [plans, rates] = await Promise.all([
@@ -112,6 +114,7 @@ export class HostingPlansService {
     };
   }
 
+  // Tasas de IPC por año, ordenadas cronológicamente.
   async listIpcRates() {
     const rates = await this.prisma.hostingIpcRate.findMany({ orderBy: { year: 'asc' } });
     return rates.map((r) => ({ year: r.year, ratePercent: Number(r.ratePercent) }));
@@ -119,6 +122,7 @@ export class HostingPlansService {
 
   // --- Mutaciones (sección "Planes", solo admin) ---------------------------
 
+  // La clave del plan (key) es única; no se permite duplicarla.
   async createPlan(dto: UpsertHostingPlanDto) {
     const existing = await this.prisma.hostingPlan.findUnique({ where: { key: dto.key } });
     if (existing) throw new ConflictException(`Ya existe un plan con la clave "${dto.key}".`);
@@ -130,6 +134,7 @@ export class HostingPlansService {
     return this.prisma.hostingPlan.update({ where: { key }, data: dto });
   }
 
+  // No se puede borrar un plan mientras haya plataformas asignadas a él.
   async deletePlan(key: string) {
     await this.getPlanOrThrow(key);
     const inUse = await this.prisma.platform.count({ where: { hostingPlanKey: key } });

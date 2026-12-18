@@ -1,5 +1,6 @@
 import { IsIn, IsString, MinLength } from 'class-validator';
 
+// Plantilla de correo (asunto + HTML) para un trigger, en un idioma concreto.
 export class CreateTemplateDto {
   @IsString()
   @MinLength(1)

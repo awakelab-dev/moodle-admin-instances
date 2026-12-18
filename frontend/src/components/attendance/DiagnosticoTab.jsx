@@ -11,6 +11,7 @@ export default function DiagnosticoTab({ course }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
+  // Llama a cada función de WS de asistencia contra Moodle y recoge ok/detail por función
   async function run() {
     setLoading(true);
     setError(null);

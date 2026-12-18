@@ -15,6 +15,7 @@ import { CurrentPlatform } from '../notifications/current-platform.decorator';
 export class SecurityPluginController {
   constructor(private security: SecurityService) {}
 
+  // Recibe el snapshot nocturno de patrones sospechosos de una plataforma
   @Post('patterns')
   reportPatterns(@CurrentPlatform() platform: { id: string }, @Body() dto: ReportPatternsDto) {
     return this.security.replacePatternsForPlatform(platform.id, dto);

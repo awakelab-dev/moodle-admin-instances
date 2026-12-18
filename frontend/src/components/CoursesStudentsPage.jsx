@@ -36,6 +36,7 @@ function isTeacherRole(student) {
   return Array.isArray(student.roles) && student.roles.length > 0 && !student.roles.includes('student');
 }
 
+// Placeholder de carga para listas (filas simples)
 function ListSkeleton({ rows = 6 }) {
   return (
     <div className="cs-list">
@@ -46,6 +47,7 @@ function ListSkeleton({ rows = 6 }) {
   );
 }
 
+// Placeholder de carga para tablas (filas x columnas)
 function TableSkeleton({ rows = 6, columns = 4 }) {
   return (
     <div className="cs-table-skeleton">
@@ -215,6 +217,7 @@ export default function CoursesStudentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Navega al nivel "courses": selecciona la plataforma y carga su lista de cursos
   function openPlatform(platform) {
     setSelectedPlatform(platform);
     setCourseData(null);
@@ -256,6 +259,8 @@ export default function CoursesStudentsPage() {
     globalSync?.status === 'running' && selectedPlatform && globalSync?.platform_id && globalSync.platform_id !== selectedPlatform.id,
   );
 
+  // Dispara la sincronización de la plataforma vista actualmente; actualiza
+  // el estado de forma optimista hasta que el sondeo continuo lo confirme
   async function handleSyncCourses() {
     if (!selectedPlatform || syncingThisPlatform || syncingOtherPlatform) return;
     setSyncStatus(null);
@@ -276,6 +281,7 @@ export default function CoursesStudentsPage() {
     }
   }
 
+  // Solicita cancelar la sincronización global en curso
   async function handleCancelSync() {
     setCancelingSync(true);
     try {
@@ -287,6 +293,7 @@ export default function CoursesStudentsPage() {
     }
   }
 
+  // Aplana categorías/cursos de la plataforma elegida en una sola lista
   const allCourses = useMemo(() => {
     if (!courseData?.categories?.length) return [];
     const list = [];
@@ -311,6 +318,7 @@ export default function CoursesStudentsPage() {
     [allCourses]
   );
 
+  // Alterna asc/desc en la misma columna; columna nueva reinicia en "asc"
   function handleCourseSort(key) {
     if (courseSortKey === key) {
       setCourseSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'));
@@ -377,6 +385,7 @@ export default function CoursesStudentsPage() {
     });
   }, [baseFilteredCourses, statusFilter, courseSortKey, courseSortDir]);
 
+  // Navega al nivel "course" y precarga sus informes guardados (no dispara sync)
   function openCourse(course) {
     setSelectedCourse(course);
     setCourseTab('students');
@@ -397,6 +406,7 @@ export default function CoursesStudentsPage() {
     loadGradesReport(course.course_id);
   }
 
+  // Carga la lista de alumnos/accesos del curso (datos ya sincronizados, no en vivo)
   function loadAccessReport(courseId) {
     setAccessReportLoading(true);
     setAccessReportError(null);
@@ -426,6 +436,7 @@ export default function CoursesStudentsPage() {
       .finally(() => setGradesReportLoading(false));
   }
 
+  // Orden de la pestaña "Informe global", independiente del de "Lista de alumnos"
   function handleGlobalSort(key) {
     if (globalSortKey === key) {
       setGlobalSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'));
@@ -507,7 +518,8 @@ export default function CoursesStudentsPage() {
     const groupStartRows = [];
 
     for (const student of gradesReportData.students) {
-      groupStartRows.push(rows.length + 2); // +1 fila de cabecera, +1 base 1
+      // +1 por la fila de cabecera del Excel, +1 porque las filas se numeran desde 1
+      groupStartRows.push(rows.length + 2);
 
       const base = {
         alumno: student.fullname,
@@ -541,11 +553,13 @@ export default function CoursesStudentsPage() {
   }
 
   const allStudents = accessReportData?.students || [];
+  // Cuenta alumnos vs. profesores/tutores por separado (ver isTeacherRole)
   const studentsCount = useMemo(() => allStudents.filter((s) => !isTeacherRole(s)).length, [allStudents]);
   const teachersCount = useMemo(() => allStudents.filter(isTeacherRole).length, [allStudents]);
 
   // Filas de la pestaña "Informe global": mismos datos que "Lista de
   // alumnos" pero con su propia búsqueda y orden por columna.
+  // Busca y ordena sobre la misma lista base que "Lista de alumnos", con su propio criterio
   const globalReportRows = useMemo(() => {
     let filtered = allStudents;
     if (globalSearchTerm.trim()) {
@@ -568,6 +582,7 @@ export default function CoursesStudentsPage() {
     });
   }, [allStudents, globalSearchTerm, globalSortKey, globalSortDir]);
 
+  // Pestaña "Lista de alumnos": filtra por rol (alumno/profesor) y texto de búsqueda
   const filteredStudents = useMemo(() => {
     let list = allStudents;
     if (roleFilter === 'students') list = list.filter((s) => !isTeacherRole(s));
@@ -583,6 +598,7 @@ export default function CoursesStudentsPage() {
     );
   }, [allStudents, roleFilter, studentSearch]);
 
+  // Navega al nivel "student": busca sus notas dentro del informe de calificaciones ya cargado
   function openStudent(student) {
     setSelectedStudent(student);
     setStudentGrades(null);
@@ -617,6 +633,7 @@ export default function CoursesStudentsPage() {
     setSelectedStudent(null);
   }
 
+  // Construye las migas de pan según el nivel actual; el último nivel nunca es clicable
   const breadcrumbItems = [
     { label: 'Plataformas', onClick: level !== 'platforms' ? backToPlatforms : undefined },
   ];

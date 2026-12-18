@@ -21,6 +21,7 @@ export default function AccountPage({ currentUser }) {
     setMsg({ type, text });
   }
 
+  // Valida localmente antes de llamar a la API (evita un viaje de red inútil)
   async function handleSubmit(e) {
     e.preventDefault();
     setMsg(null);

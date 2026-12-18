@@ -52,6 +52,7 @@ export default function CuotasAlmacenamientoPage({
   const { chartTextColor, chartTooltipBg, chartTooltipText, chartGridColor } =
     getChartThemeColors(lightTheme);
 
+  // Aplica el filtro "Top N"/"Todas" sobre las plataformas en vivo
   const storageChartPlatforms = useMemo(() => {
     if (storageFilter === 'all') return currentPlatforms;
     const limit = Number(storageFilter);
@@ -70,6 +71,7 @@ export default function CuotasAlmacenamientoPage({
     });
   }, [storageChartPlatforms, monthGbBySource]);
 
+  // Construye el dataset del gráfico de barras (GB por plataforma, mes elegido)
   const currentComparisonData = useMemo(
     () => ({
       labels: monthSortedStorageChartPlatforms.map((platform) => formatPlatformDisplayName(platform.name)),
@@ -181,6 +183,7 @@ export default function CuotasAlmacenamientoPage({
                   bodyColor: chartTooltipText,
                   padding: 12,
                   callbacks: {
+                    // Tooltip: GB del mes + gasto estimado (plan contratado + recargo por exceso)
                     label: (context) => {
                       const platform = monthSortedStorageChartPlatforms[context.dataIndex];
                       const monthGb = platform ? monthGbBySource.get(platform.source) ?? null : null;

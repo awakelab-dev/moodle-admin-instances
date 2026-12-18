@@ -13,6 +13,7 @@ import type { PublicUser } from '../auth/auth.service';
 export class ScormController {
   constructor(private scorm: ScormService) {}
 
+  // Lista los paquetes ya subidos (para el selector del visualizador)
   @Get('packages')
   listPackages() {
     return this.scorm.listPackages();
@@ -35,6 +36,7 @@ export class ScormController {
     return this.scorm.uploadPackage(file, name, optimize === 'true', currentUser);
   }
 
+  // Borra el paquete de la BD y de S3
   @Delete('packages/:id')
   deletePackage(@Param('id') id: string) {
     return this.scorm.deletePackage(id);

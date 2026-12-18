@@ -15,6 +15,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 export class HostingPlansController {
   constructor(private hostingPlans: HostingPlansService) {}
 
+  // Lista los planes con el precio ya calculado para el año indicado (o el actual).
   @Get()
   list(@Query('year') year?: string) {
     return this.hostingPlans.listPlans(year ? Number(year) : undefined);
@@ -25,6 +26,7 @@ export class HostingPlansController {
     return this.hostingPlans.listIpcRates();
   }
 
+  // Precio del GB extra (fuera de plan) ya calculado para el año indicado.
   @Get('extra-gb-rate')
   extraGbRate(@Query('year') year?: string) {
     return this.hostingPlans.getExtraGbRate(year ? Number(year) : undefined);
@@ -36,6 +38,7 @@ export class HostingPlansController {
     return this.hostingPlans.createPlan(dto);
   }
 
+  // Actualización parcial: solo se tocan los campos presentes en el DTO.
   @Patch(':key')
   @Roles('admin')
   updatePlan(@Param('key') key: string, @Body() dto: Partial<UpsertHostingPlanDto>) {
@@ -48,12 +51,14 @@ export class HostingPlansController {
     return this.hostingPlans.deletePlan(key);
   }
 
+  // Upsert por año: crea la tasa si no existe, o la reemplaza si ya existía.
   @Put('ipc-rates/:year')
   @Roles('admin')
   upsertIpcRate(@Param('year') year: string, @Body() dto: UpsertIpcRateDto) {
     return this.hostingPlans.upsertIpcRate(Number(year), dto);
   }
 
+  // Solo hay una fila de referencia de "pago por uso extra" en toda la app.
   @Put('extra-gb-rate')
   @Roles('admin')
   upsertExtraGbRate(@Body() dto: UpsertExtraGbRateDto) {

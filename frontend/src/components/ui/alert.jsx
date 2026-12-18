@@ -3,6 +3,8 @@ import { cva } from "class-variance-authority";
 
 import { cn } from "@/lib/utils"
 
+// Wrapper de un <div role="alert"> plano (no hay primitiva de Radix para alertas).
+// Variantes vía cva: default, destructive, success.
 const alertVariants = cva(
   "relative w-full rounded-card border p-4 font-bold text-sm [&>svg~*]:pl-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4",
   {

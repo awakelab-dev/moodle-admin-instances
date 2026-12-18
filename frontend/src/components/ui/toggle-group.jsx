@@ -4,6 +4,8 @@ import * as ToggleGroupPrimitive from "@radix-ui/react-toggle-group"
 import { cn } from "@/lib/utils"
 import { toggleVariants } from "@/components/ui/toggle"
 
+// Wrapper de Radix ToggleGroup (Root/Item). Reutiliza las variantes cva de Toggle
+// (variant/size) propagadas por contexto a cada item para no repetirlas por item.
 const ToggleGroupContext = React.createContext({
   size: "default",
   variant: "default",

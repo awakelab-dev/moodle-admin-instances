@@ -21,6 +21,7 @@ export default function InscripcionTab({ course }) {
   // bloquear su checkbox — igual que BulkEnrolModal.tsx:86-105 del original.
   const [destEnrolledIds, setDestEnrolledIds] = useState(new Set());
 
+  // Carga cursos de la plataforma (para elegir origen) y quién ya está inscrito en el destino
   useEffect(() => {
     getAttendanceMoodleCourses(course.platformId).then(setMoodleCourses).catch((err) => flash(err.message, 'error'));
     getAttendanceEnrolledUsers(course.platformId, course.moodleCourseId)
@@ -28,11 +29,13 @@ export default function InscripcionTab({ course }) {
       .catch(() => setDestEnrolledIds(new Set()));
   }, [course.id]);
 
+  // Muestra un aviso temporal (éxito o error) que desaparece solo
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 5000);
   }
 
+  // Al elegir curso origen, trae sus alumnos inscritos para poder seleccionarlos
   async function handleSelectSource(value) {
     setSourceCourseId(value);
     setSelected(new Set());
@@ -47,6 +50,7 @@ export default function InscripcionTab({ course }) {
     }
   }
 
+  // Marca/desmarca un alumno en la selección para inscribir
   function toggle(id) {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -56,6 +60,8 @@ export default function InscripcionTab({ course }) {
     });
   }
 
+  // Matricula a los alumnos seleccionados en el curso destino; sourceCourseId
+  // se manda para que el backend herede sus grupos de Moodle automáticamente
   async function handleSubmit() {
     if (selected.size === 0) return;
     try {
@@ -104,6 +110,7 @@ export default function InscripcionTab({ course }) {
       ) : users.length > 0 ? (
         <div className="asis-user-list">
           {users.map((u) => {
+            // Ya inscrito en el curso destino: checkbox deshabilitado para no duplicar matrícula
             const alreadyEnrolled = destEnrolledIds.has(u.id);
             return (
               <label

@@ -54,6 +54,7 @@ export default function HistoricoConsumosPage({
   const [isolatedHistorySource, setIsolatedHistorySource] = useState(null);
   const [hoveredHistorySource, setHoveredHistorySource] = useState(null);
 
+  // Agrupa los snapshots diarios en puntos de día/semana/mes según la vista elegida
   const globalStorageHistoryGroupedPoints = useMemo(() => {
     const points = Array.isArray(storageHistory?.points) ? storageHistory.points : [];
     return buildGroupedGlobalStoragePoints(points, storageHistoryGroupBy);
@@ -68,6 +69,7 @@ export default function HistoricoConsumosPage({
     [globalStorageHistoryGroupedPoints]
   );
 
+  // Al cambiar la granularidad, resetea el rango "Desde/Hasta" a todo el histórico disponible
   useEffect(() => {
     if (!globalStorageHistoryGroupedPoints.length) {
       setStorageHistoryRangeStartKey('');
@@ -81,6 +83,7 @@ export default function HistoricoConsumosPage({
     );
   }, [storageHistoryGroupBy, globalStorageHistoryGroupedPoints]);
 
+  // Recorta los puntos agrupados al rango Desde/Hasta elegido (normaliza si están invertidos)
   const globalStorageHistoryPoints = useMemo(() => {
     if (!globalStorageHistoryGroupedPoints.length) return [];
 
@@ -98,6 +101,8 @@ export default function HistoricoConsumosPage({
     return globalStorageHistoryGroupedPoints.slice(normalizedStartIndex, normalizedEndIndex + 1);
   }, [globalStorageHistoryGroupedPoints, storageHistoryRangeEndKey, storageHistoryRangeStartKey]);
 
+  // Combina plataformas activas (con su color ya asignado) y plataformas solo
+  // presentes en el histórico (p. ej. dadas de baja), preservando el orden actual
   const storageHistoryPlatforms = useMemo(() => {
     const historyPlatforms = Array.isArray(storageHistory?.platforms) ? storageHistory.platforms : [];
     if (!historyPlatforms.length) return [];
@@ -151,6 +156,8 @@ export default function HistoricoConsumosPage({
     [globalStorageHistoryPoints]
   );
 
+  // Arma un dataset de línea por plataforma; aplica estilos "atenuado/oculto"
+  // cuando hay una plataforma aislada (clic) o resaltada (hover)
   const globalStorageHistoryDatasets = useMemo(() => {
     if (!selectedGlobalHistoryKeys.length) return [];
 

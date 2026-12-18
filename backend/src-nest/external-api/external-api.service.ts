@@ -134,6 +134,7 @@ export class ExternalApiService {
     return platform;
   }
 
+  /** Plataformas que la clave puede ver, con su estado de sincronización. */
   async platforms(client: ApiClient) {
     const rows = await this.prisma.platform.findMany({ orderBy: { code: 'asc' } });
     return {
@@ -159,6 +160,7 @@ export class ExternalApiService {
     };
   }
 
+  /** Página de cursos de la plataforma, con su almacenamiento desglosado. */
   async courses(client: ApiClient, code: string, query: PageQuery) {
     const platform = await this.platform(client, code);
     const q = parseQuery(query);
@@ -209,6 +211,7 @@ export class ExternalApiService {
     }));
   }
 
+  /** Página de matrículas; aplica anonimización si la clave la tiene activada. */
   async enrollments(client: ApiClient, code: string, query: PageQuery) {
     const platform = await this.platform(client, code);
     const anon = this.anonymizer(client);
@@ -268,6 +271,7 @@ export class ExternalApiService {
     return { data: [], nextCursor: null };
   }
 
+  /** Página de sesiones de Zoom (ocurrencias de reuniones) de la plataforma. */
   async zoomSessions(client: ApiClient, code: string, query: PageQuery) {
     const platform = await this.platform(client, code);
     const q = parseQuery(query);
@@ -301,6 +305,7 @@ export class ExternalApiService {
     }));
   }
 
+  /** Página de conexiones a sesiones de Zoom (un tramo por entrada/salida). */
   async zoomParticipants(client: ApiClient, code: string, query: PageQuery) {
     const platform = await this.platform(client, code);
     const anon = this.anonymizer(client);
@@ -344,6 +349,7 @@ export class ExternalApiService {
   // calculada desde el registro de Moodle (local_wsgetlog). Solo existen para
   // los cursos registrados ahí, no para todos los de la plataforma.
 
+  /** Página de itinerarios de Control Asistencia; courseId filtra por el curso padre. */
   async attendanceItineraries(client: ApiClient, code: string, query: PageQuery) {
     const platform = await this.platform(client, code);
     const q = parseQuery(query);
@@ -369,6 +375,7 @@ export class ExternalApiService {
     }));
   }
 
+  /** Página de cursos de Control Asistencia con sus reglas por grupo; changedSince mira también las reglas. */
   async attendanceCourses(client: ApiClient, code: string, query: PageQuery) {
     const platform = await this.platform(client, code);
     const q = parseQuery(query);
@@ -426,6 +433,7 @@ export class ExternalApiService {
     });
   }
 
+  /** Página de resultados de asistencia (última sincronización) por alumno y curso. */
   async attendanceResults(client: ApiClient, code: string, query: PageQuery) {
     const platform = await this.platform(client, code);
     const anon = this.anonymizer(client);

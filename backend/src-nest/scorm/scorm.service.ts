@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { PublicUser } from '../auth/auth.service';
 import { optimizePackage } from './scorm-optimizer';
 
+// Archivo ya descomprimido en memoria (ruta relativa + datos binarios)
 interface ZipEntryFile {
   path: string;
   data: Buffer;
@@ -39,6 +40,7 @@ const MIME_BY_EXT: Record<string, string> = {
   pdf: 'application/pdf',
 };
 
+// Deduce el Content-Type a partir de la extensión (ver tabla MIME_BY_EXT)
 function mimeFor(filePath: string): string {
   const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
   return MIME_BY_EXT[ext] ?? 'application/octet-stream';
@@ -103,6 +105,8 @@ function findEntryPoint(files: ZipEntryFile[]): string | null {
   return anyHtml?.path ?? null;
 }
 
+// Extrae el href del SCO lanzable del imsmanifest.xml probando varias
+// estrategias (SCO directo, organización por defecto, cualquier .html)
 function parseManifestEntry(xml: string): string | null {
   const scoPatterns = [
     /adlcp:scormtype\s*=\s*["']sco["'][^>]*href\s*=\s*["']([^"']+)["']/i,
@@ -132,6 +136,8 @@ function parseManifestEntry(xml: string): string | null {
   return null;
 }
 
+// Gestiona el ciclo de vida de los paquetes SCORM: extracción del ZIP,
+// almacenamiento en S3, metadatos en Postgres y servido de contenido
 @Injectable()
 export class ScormService {
   private readonly s3: S3Client;

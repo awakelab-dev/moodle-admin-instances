@@ -165,6 +165,7 @@ export class PlatformsService {
     }));
   }
 
+  // Helper compartido por update/remove/testConnection para no repetir el 404.
   private async getOrThrow(id: string) {
     const platform = await this.prisma.platform.findUnique({ where: { id } });
     if (!platform) throw new NotFoundException('Plataforma no encontrada.');

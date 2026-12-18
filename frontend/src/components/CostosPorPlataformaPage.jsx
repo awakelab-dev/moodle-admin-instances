@@ -64,6 +64,7 @@ export default function CostosPorPlataformaPage({
     onSelectPlatform
   );
 
+  // Años con al menos un mes disponible, para los selectores de exportación
   const availableYears = useMemo(() => {
     const years = new Set(adminMonthOptions.map((month) => Number(month.slice(0, 4))));
     return Array.from(years).sort((a, b) => b - a);
@@ -87,6 +88,8 @@ export default function CostosPorPlataformaPage({
   const [compareYearB, setCompareYearB] = useState(currentYear - 1);
   const [exporting, setExporting] = useState(false);
 
+  // Exporta a Excel: mes actual (tabla tal cual), un año completo, o 2 años
+  // en paralelo para comparar — arma la lista de periodos (año, mes) a pedir
   const handleExport = async () => {
     setExporting(true);
     try {
@@ -274,6 +277,7 @@ export default function CostosPorPlataformaPage({
 
         <div className="cs-rows">
           {adminTableRows.map(({ platform: p, monthGb, plan, spend, ytd, projection }) => {
+            // Saldo = GB contratados - GB ocupados; negativo significa plan excedido
             const balance = spend ? spend.plan.diskGb - monthGb : null;
             const urlLabel = (p.source || '').replace(/^https?:\/\//, '').replace(/^www\./, '');
             return (

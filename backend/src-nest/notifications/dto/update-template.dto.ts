@@ -1,5 +1,6 @@
 import { IsIn, IsOptional, IsString, MinLength } from 'class-validator';
 
+// Igual que CreateTemplateDto pero con todos los campos opcionales (PATCH parcial).
 export class UpdateTemplateDto {
   @IsOptional()
   @IsString()

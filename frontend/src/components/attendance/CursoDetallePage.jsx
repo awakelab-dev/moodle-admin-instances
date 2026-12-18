@@ -21,16 +21,19 @@ export default function CursoDetallePage({ course, userRole, onBack }) {
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState(null);
 
+  // Trae el número de grupos de Moodle solo para mostrarlo en la cabecera
   useEffect(() => {
     if (!course) return;
     getAttendanceMoodleGroups(course.id).then((g) => setGroupCount(g.length)).catch(() => setGroupCount(null));
   }, [course?.id]);
 
+  // Muestra un aviso temporal (éxito o error) que desaparece solo
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 4000);
   }
 
+  // Dispara la sincronización de asistencia de este curso contra Moodle
   async function handleSync() {
     setSyncing(true);
     try {
@@ -43,6 +46,7 @@ export default function CursoDetallePage({ course, userRole, onBack }) {
     }
   }
 
+  // Guarda por si se llega aquí sin curso (navegación directa o id inválido)
   if (!course) {
     return (
       <div className="section-stack">
@@ -82,6 +86,7 @@ export default function CursoDetallePage({ course, userRole, onBack }) {
         <TabsList>
           <TabsTrigger value="grupos">Grupos y calendario</TabsTrigger>
           <TabsTrigger value="informes">Informes</TabsTrigger>
+          {/* Inscripción y Reglas condicionales son de alta/gestión: ocultas para attendance_user */}
           {isWriter && <TabsTrigger value="inscripcion">Inscripción</TabsTrigger>}
           {isWriter && <TabsTrigger value="reglas">Reglas condicionales</TabsTrigger>}
           <TabsTrigger value="diagnostico">Diagnóstico</TabsTrigger>

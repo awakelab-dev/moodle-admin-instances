@@ -100,6 +100,8 @@ export class NotificationsController {
     });
   }
 
+  // Genera (o regenera) la API key que usará el plugin de esta plataforma
+  // contra notifications-plugin.controller.ts (invalida la anterior).
   @Post('platforms/:platformId/api-key')
   generateApiKey(@Param('platformId') platformId: string) {
     return this.notifications.generateApiKey(platformId);
@@ -144,6 +146,8 @@ export class NotificationsController {
     return this.notifications.listPlatformCategories(platformId);
   }
 
+  // Qué disparadores se envían (o no) para un curso concreto, por encima
+  // de las reglas generales de la plataforma.
   @Get('platforms/:platformId/courses/:courseId/trigger-overrides')
   getCourseTriggerOverrides(@Param('platformId') platformId: string, @Param('courseId') courseId: string) {
     return this.notifications.getCourseTriggerOverrides(platformId, Number(courseId));

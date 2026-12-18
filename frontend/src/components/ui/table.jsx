@@ -2,6 +2,8 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
+// Wrappers de elementos <table> planos (sin primitiva de Radix): Table, TableHeader,
+// TableBody, TableFooter, TableRow, TableHead, TableCell, TableCaption. Sin variantes cva.
 // Sin wrapper con su propio overflow: se delega el scroll (si hace falta)
 // al contenedor externo que ya envuelve cada uso de <Table> en la app
 // (.table-wrapper / .cs-report-box). Tener dos contenedores con scroll

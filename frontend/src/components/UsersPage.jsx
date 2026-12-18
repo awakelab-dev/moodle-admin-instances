@@ -15,6 +15,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { formatPlatformDisplayName } from '@/lib/utils';
 import ConfirmDialog from './ConfirmDialog';
 
+// Estado inicial del formulario de alta/edición (rol por defecto: "limited")
 const EMPTY_FORM = {
   username: '',
   displayName: '',
@@ -23,6 +24,12 @@ const EMPTY_FORM = {
   platformIds: [],
 };
 
+// Etiquetas visibles por rol:
+// - admin: acceso total (Storage, Configuración, todas las plataformas)
+// - limited: solo Moodle Insights, restringido a las plataformas asignadas
+// - config_viewer: solo lectura en Administración, sin poder editar nada
+// - attendance_admin: administra Control Asistencia, sin acceso a otros módulos
+// - attendance_user: Control Asistencia, solo ve los itinerarios que le asignen
 const ROLE_LABELS = {
   admin: 'Superadmin',
   limited: 'Usuario',
@@ -31,6 +38,7 @@ const ROLE_LABELS = {
   attendance_user: 'Control Asistencia (solo itinerarios asignados)',
 };
 
+// Página de gestión de usuarios (solo accesible para superadmin)
 export default function UsersPage() {
   const [users, setUsers] = useState([]);
   const [platforms, setPlatforms] = useState([]);
@@ -42,10 +50,13 @@ export default function UsersPage() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  // Carga inicial de usuarios y plataformas al montar
   useEffect(() => {
     load();
   }, []);
 
+  // Trae usuarios y plataformas en paralelo; plataformas ordenadas alfabéticamente
+  // por su nombre formateado (para que el listado de checkboxes sea consistente)
   function load() {
     setLoading(true);
     Promise.all([getUsers(), getPlatforms()])
@@ -61,17 +72,21 @@ export default function UsersPage() {
       .finally(() => setLoading(false));
   }
 
+  // Muestra un mensaje temporal (éxito o error) y lo oculta a los 4s
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 4000);
   }
 
+  // Abre el formulario vacío para crear un usuario nuevo
   function openAdd() {
     setForm(EMPTY_FORM);
     setEditingId(null);
     setShowForm(true);
   }
 
+  // Abre el formulario precargado con los datos del usuario a editar
+  // (la contraseña se deja vacía: no se puede recuperar la actual)
   function openEdit(user) {
     setForm({
       username: user.username,
@@ -90,6 +105,7 @@ export default function UsersPage() {
     setForm(EMPTY_FORM);
   }
 
+  // Alterna una plataforma en la selección (solo aplica a rol "limited")
   function togglePlatform(platformId) {
     setForm((prev) => ({
       ...prev,
@@ -99,6 +115,8 @@ export default function UsersPage() {
     }));
   }
 
+  // Crea o actualiza según haya o no editingId; en edición, la contraseña
+  // solo se envía si se escribió algo (si no, el backend mantiene la actual)
   async function handleSubmit(e) {
     e.preventDefault();
     setSaving(true);
@@ -132,6 +150,7 @@ export default function UsersPage() {
     }
   }
 
+  // Elimina el usuario marcado como objetivo de borrado (ver deleteTarget)
   async function handleDelete() {
     if (!deleteTarget) return;
     try {
@@ -218,16 +237,23 @@ export default function UsersPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    {/* Ve solo Moodle Insights, limitado a las plataformas que se le asignen abajo */}
                     <SelectItem value="limited">Usuario (solo Moodle Insights, plataformas asignadas)</SelectItem>
+                    {/* Puede ver Administración pero no crear/editar/eliminar nada */}
                     <SelectItem value="config_viewer">Solo Administración (lectura, sin editar)</SelectItem>
+                    {/* Administra Control Asistencia (itinerarios, usuarios del módulo, etc.), nada más */}
                     <SelectItem value="attendance_admin">Control Asistencia · administración (solo ese módulo)</SelectItem>
+                    {/* Solo ve los itinerarios de Control Asistencia que le asignen (fuera de esta página) */}
                     <SelectItem value="attendance_user">Control Asistencia · usuario (solo itinerarios asignados)</SelectItem>
+                    {/* Acceso completo: todas las plataformas, Storage y Configuración */}
                     <SelectItem value="admin">Superadmin (acceso total)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
 
+            {/* Solo el rol "limited" necesita elegir plataformas; los demás roles
+                no usan este campo (admin las ve todas, el resto no ve plataformas) */}
             {form.role === 'limited' && (
               <div className="grid gap-1.5">
                 <Label>Plataformas visibles para este usuario</Label>
@@ -276,6 +302,7 @@ export default function UsersPage() {
                     {ROLE_LABELS[user.role] || user.role}
                   </Badge>
                 </div>
+                {/* Para "limited" se lista aquí qué plataformas tiene asignadas (o advierte si ninguna) */}
                 {user.role === 'limited' && (
                   <p className="history-note">
                     {user.platforms.length
@@ -283,6 +310,7 @@ export default function UsersPage() {
                       : 'Sin plataformas asignadas todavía — no verá ningún dato en Moodle Insights.'}
                   </p>
                 )}
+                {/* Los itinerarios de "attendance_user" no se gestionan en esta página */}
                 {user.role === 'attendance_user' && (
                   <p className="history-note">
                     Qué itinerarios ve se asigna desde Control Asistencia → Gestión de usuarios (no aquí).

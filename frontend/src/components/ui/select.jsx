@@ -4,6 +4,8 @@ import { Check, ChevronDown, ChevronUp } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
+// Wrappers de Radix Select (Root/Group/Value/Trigger/Content/Label/Item/Separator/
+// ScrollButtons). Sin variantes cva, solo clases Tailwind fijas por subcomponente.
 const Select = SelectPrimitive.Root
 
 const SelectGroup = SelectPrimitive.Group

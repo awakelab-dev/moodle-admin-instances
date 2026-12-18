@@ -2,6 +2,9 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
+// Wrappers de <div> planos (sin primitiva de Radix) que componen una tarjeta:
+// Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter.
+// Sin variantes cva, solo clases Tailwind fijas.
 const Card = React.forwardRef(({ className, ...props }, ref) => (
   <div
     ref={ref}

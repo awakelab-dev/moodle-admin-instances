@@ -82,14 +82,17 @@ export const LINE_CATEGORICAL_COLORS = [
   '#D6D9E8',
 ];
 
+// Color categórico por índice de serie (gráficos de línea), rota la paleta si hay más series que colores.
 export function getLineColor(index) {
   return LINE_CATEGORICAL_COLORS[index % LINE_CATEGORICAL_COLORS.length];
 }
 
+// Color categórico por índice de plataforma, rota la paleta si hay más plataformas que colores.
 export function getPlatformColor(index) {
   return PLATFORM_COLORS[index % PLATFORM_COLORS.length];
 }
 
+// Margen negativo (pérdida) en azul apagado, positivo en cian de marca.
 export function getMarginColor(value) {
   return value < 0 ? '#34547A' : '#19F7F1';
 }
@@ -303,6 +306,7 @@ export function buildGroupedPlatformFinancialPoints(points, groupBy) {
   }));
 }
 
+// Texto descriptivo de "Histórico global de consumos" según la agrupación elegida.
 export function getGlobalHistoryDescription(groupBy) {
   if (groupBy === 'quarter') {
     return 'Comparativa del almacenamiento por empresa al cierre de cada trimestre. Cada línea representa una plataforma distinta.';
@@ -368,6 +372,8 @@ export function computeGbBasedMarginPoints(rawPoints, hostingPlanKey, plansByYea
   });
 }
 
+// Índice del tick del eje cuyo pixel está más cerca de la posición dada (para
+// detectar sobre qué etiqueta del eje Y se hizo click/hover en un gráfico de barras).
 export function getClosestTickIndex(scale, pixel) {
   if (!scale?.ticks?.length) return -1;
 
@@ -386,6 +392,8 @@ export function getClosestTickIndex(scale, pixel) {
   return closestIndex;
 }
 
+// Normaliza la posición del evento de Chart.js a coordenadas relativas al canvas,
+// probando varias formas según el tipo de evento (Chart.js, nativo, o cálculo manual con el rect).
 export function getCanvasEventPosition(event, chart) {
   if (typeof event?.x === 'number' && typeof event?.y === 'number') {
     return { x: event.x, y: event.y };
@@ -411,6 +419,8 @@ export function getCanvasEventPosition(event, chart) {
   return null;
 }
 
+// True si la posición cae sobre el área de etiquetas del eje Y (a la izquierda del
+// área de dibujo), para que las etiquetas también sean clicables como las barras.
 export function isHorizontalChartLabelArea(position, chart) {
   const yScale = chart?.scales?.y;
   const chartArea = chart?.chartArea;
@@ -424,6 +434,8 @@ export function isHorizontalChartLabelArea(position, chart) {
   return withinHorizontalBounds && withinVerticalBounds;
 }
 
+// Click handler de gráfico de barras horizontal: selecciona la plataforma de la barra
+// clickeada, o si el click fue sobre el área de etiquetas, la de la etiqueta más cercana.
 export function handleBarChartClick(event, activeElements, chart, platforms, selectPlatform) {
   if (activeElements.length) {
     selectPlatform(platforms[activeElements[0].index]);
@@ -440,6 +452,7 @@ export function handleBarChartClick(event, activeElements, chart, platforms, sel
   }
 }
 
+// Cambia el cursor a pointer sobre barras o sobre el área de etiquetas clicable.
 export function handleBarChartHover(event, activeElements, chart) {
   const position = getCanvasEventPosition(event, chart);
   const isInteractiveLabel = isHorizontalChartLabelArea(position, chart);
@@ -487,6 +500,7 @@ export function computeSpendForGb(gb, plan, extraGbRate) {
   };
 }
 
+// Atajo de computeSpendForGb usando el GB actual y el plan contratado de la plataforma.
 export function computeSpend(platform, hostingPlans, extraGbRate) {
   const plan = hostingPlans.find((hp) => hp.key === platform.hostingPlanKey);
   if (!plan) return null;
@@ -586,6 +600,7 @@ export async function exportStorageChartToExcel(adminTableRows, selectedMonth) {
 
 const MONTH_FULL_NAME_FORMATTER = new Intl.DateTimeFormat('es-CL', { month: 'long' });
 
+// Nombre completo del mes en español, a partir de su número (1-12).
 function monthFullName(monthNum) {
   return MONTH_FULL_NAME_FORMATTER.format(new Date(2000, monthNum - 1, 1));
 }

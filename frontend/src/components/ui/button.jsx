@@ -4,6 +4,9 @@ import { cva } from "class-variance-authority";
 
 import { cn } from "@/lib/utils"
 
+// Wrapper de <button> (o del elemento que indique `asChild` vía Radix Slot).
+// Variantes vía cva: variant (default/destructive/outline/secondary/ghost/link)
+// y size (default/sm/lg/icon).
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-60 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {

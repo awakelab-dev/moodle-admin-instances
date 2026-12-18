@@ -4,6 +4,7 @@
 // en un día dentro de rango lo marca/desmarca. En el original no existe
 // ninguna fuente automática de festivos (ni API ni calendario laboral): se
 // marcan a mano, igual que aquí.
+// Añade cero a la izquierda para formatear mes/día de dos dígitos
 function pad(n) {
   return String(n).padStart(2, '0');
 }
@@ -23,6 +24,7 @@ export default function HolidayCalendar({ startDate, endDate, holidays, onToggle
     return <p className="empty">El rango de fechas no es válido.</p>;
   }
 
+  // Genera un mes por cada mes calendario que toca el rango inicio-fin, para pintar una tarjeta por mes
   const months = [];
   const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
   const loopEnd = new Date(end.getFullYear(), end.getMonth(), 1);
@@ -31,6 +33,7 @@ export default function HolidayCalendar({ startDate, endDate, holidays, onToggle
     cursor.setMonth(cursor.getMonth() + 1);
   }
 
+  // Límites exactos (hora 00:00 / 23:59) para comparar si un día cae dentro del rango de la regla
   const rangeStart = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0);
   const rangeEnd = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999);
 
@@ -64,6 +67,7 @@ export default function HolidayCalendar({ startDate, endDate, holidays, onToggle
                 const isHoliday = holidays.includes(dateStr);
                 const isInRange = dateObj >= rangeStart && dateObj <= rangeEnd;
 
+                // Fuera de rango queda deshabilitado; dentro, se colorea según festivo/fin de semana/lectivo
                 let variant = 'out';
                 if (isInRange) variant = isHoliday ? 'holiday' : isWeekend ? 'weekend' : 'lectivo';
 

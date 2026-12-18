@@ -38,6 +38,7 @@ const ItinerariosCursosPage = lazy(() => import('./components/attendance/Itinera
 const ReportesAsistenciaPage = lazy(() => import('./components/attendance/ReportesAsistenciaPage'));
 const CursoDetallePage = lazy(() => import('./components/attendance/CursoDetallePage'));
 const GestionUsuariosAsistenciaPage = lazy(() => import('./components/attendance/GestionUsuariosAsistenciaPage'));
+// Etiqueta visible del rol en la caja de sesión del sidebar.
 const ROLE_LABELS = {
   admin: 'Acceso total',
   limited: 'Sin sincronización',
@@ -225,6 +226,7 @@ export default function App() {
   }
   const isStorageSectionView = STORAGE_SECTION_VIEWS.includes(resolvedView);
 
+  // Alterna tema claro/oscuro y lo recuerda en localStorage (si está disponible).
   function toggleTheme() {
     setLightTheme((prev) => {
       const next = !prev;
@@ -237,12 +239,15 @@ export default function App() {
     });
   }
 
+  // Abre el Dashboard de detalle de una plataforma concreta.
   function openPlatformDetail(platform) {
     setSelectedPlatform(platform);
     setView('detail');
   }
 
 
+  // Botón "Buscar" de la topbar: si no se está en una vista de Storage, navega
+  // a Cuotas de Almacenamiento antes de ejecutar la búsqueda ya tecleada.
   function handleSearchClick() {
     if (!isStorageSectionView) {
       setView('cuotas-almacenamiento');
@@ -250,6 +255,8 @@ export default function App() {
     searchSubmitRef.current?.();
   }
 
+  // Registro de todas las vistas posibles (clave de `view`/`resolvedView` ->
+  // JSX de la página); `views[resolvedView]` decide qué se renderiza en <main>.
   const views = {
     insights: <InsightsPage lightTheme={lightTheme} />,
     detail: (
@@ -492,6 +499,7 @@ export default function App() {
             </div>
           )}
 
+          {/* Control Asistencia: visible para todos salvo config_viewer (incluye admin, limited y los dos roles exclusivos de asistencia) */}
           {!isConfigViewer && (
             <>
               <button
@@ -540,6 +548,7 @@ export default function App() {
             </>
           )}
 
+          {/* Tools (SCORM, Seguridad): exclusivo de superadmin */}
           {isAdmin && !isAttendanceOnly && (
             <>
               <button
@@ -578,6 +587,7 @@ export default function App() {
             </>
           )}
 
+          {/* Configuración (Plataformas, Usuarios): exclusivo de superadmin */}
           {isAdmin && (
             <>
               <button

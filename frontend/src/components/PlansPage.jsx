@@ -32,8 +32,10 @@ import ConfirmDialog from './ConfirmDialog';
 // selector usa el mes elegido).
 const SUMMARY_YEARS = [2025, 2026, 2027, 2028];
 
+// Plantilla de formulario vacío para crear/resetear un plan
 const EMPTY_PLAN_FORM = { key: '', name: '', diskGb: '', basePriceEur: '', baseYear: new Date().getFullYear() };
 
+// Componente principal: gestiona planes de hosting, tasas de IPC y precio de uso extra
 export default function PlansPage() {
   const [plans, setPlans] = useState([]);
   const [ipcRates, setIpcRates] = useState([]);
@@ -56,11 +58,13 @@ export default function PlansPage() {
     load();
   }, []);
 
+  // Muestra un mensaje temporal (éxito/error) y lo oculta solo tras 4s
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 4000);
   }
 
+  // Carga planes, tasas de IPC, precio de uso extra y el resumen por año (para la tabla de evolución)
   async function load() {
     setLoading(true);
     try {
@@ -72,11 +76,13 @@ export default function PlansPage() {
       setPlans(plansData);
       setIpcRates(ratesData);
       setExtraGbRate(extraRate);
+      // Precarga el form de uso extra con el valor actual (o vacío si no existe aún)
       setExtraGbForm({
         basePriceEur: extraRate ? String(extraRate.basePriceEur) : '',
         baseYear: extraRate ? extraRate.baseYear : new Date().getFullYear(),
       });
 
+      // Pide los planes ya calculados con IPC para cada año de referencia
       const summaries = await Promise.all(SUMMARY_YEARS.map((year) => getHostingPlans(year)));
       const byYear = {};
       SUMMARY_YEARS.forEach((year, i) => {
@@ -90,12 +96,14 @@ export default function PlansPage() {
     }
   }
 
+  // Abre el formulario en modo "nuevo plan"
   function openAddPlan() {
     setPlanForm(EMPTY_PLAN_FORM);
     setEditingPlanKey(null);
     setShowPlanForm(true);
   }
 
+  // Abre el formulario precargado con los datos del plan a editar
   function openEditPlan(plan) {
     setPlanForm({
       key: plan.key,
@@ -108,16 +116,19 @@ export default function PlansPage() {
     setShowPlanForm(true);
   }
 
+  // Cierra y resetea el formulario de plan
   function closePlanForm() {
     setShowPlanForm(false);
     setEditingPlanKey(null);
     setPlanForm(EMPTY_PLAN_FORM);
   }
 
+  // Crea o actualiza el plan según si hay una clave en edición
   async function handlePlanSubmit(e) {
     e.preventDefault();
     try {
       const payload = {
+        // La clave siempre en mayúsculas para mantener consistencia con el backend
         key: planForm.key.trim().toUpperCase(),
         name: planForm.name.trim(),
         diskGb: Number(planForm.diskGb),
@@ -138,6 +149,7 @@ export default function PlansPage() {
     }
   }
 
+  // Elimina el plan objetivo; el backend falla si alguna plataforma aún lo usa
   async function handleDeletePlan() {
     if (!deleteTarget) return;
     try {
@@ -151,6 +163,7 @@ export default function PlansPage() {
     }
   }
 
+  // Crea o actualiza (upsert) la tasa de IPC de un año concreto
   async function handleIpcSubmit(e) {
     e.preventDefault();
     try {
@@ -163,6 +176,7 @@ export default function PlansPage() {
     }
   }
 
+  // Actualiza el precio base por GB del "pago por uso extra"
   async function handleExtraGbSubmit(e) {
     e.preventDefault();
     try {
@@ -181,6 +195,7 @@ export default function PlansPage() {
 
   return (
     <div className="section-stack">
+      {/* Cabecera con título y botón para agregar un plan nuevo */}
       <div className="config-header">
         <div>
           <p className="eyebrow">Storage</p>
@@ -194,12 +209,14 @@ export default function PlansPage() {
         <Button onClick={openAddPlan}>+ Agregar plan</Button>
       </div>
 
+      {/* Mensaje flash de éxito/error, se autooculta */}
       {msg && (
         <Alert variant={msg.type === 'error' ? 'destructive' : 'success'}>
           <AlertDescription>{msg.text}</AlertDescription>
         </Alert>
       )}
 
+      {/* Formulario de alta/edición de plan, solo visible si showPlanForm está activo */}
       {showPlanForm && (
         <Card className="p-4 pt-4">
           <div className="panel-header panel-header-compact">
@@ -273,6 +290,7 @@ export default function PlansPage() {
         </Card>
       )}
 
+      {/* Listado de planes existentes como tarjetas, con edición y borrado */}
       {!plans.length ? (
         <p className="empty">No hay planes configurados todavía.</p>
       ) : (
@@ -302,6 +320,7 @@ export default function PlansPage() {
         </div>
       )}
 
+      {/* Tabla de tasas de IPC por año + formulario para añadir/actualizar una */}
       <Card className="p-4 pt-4">
         <div className="panel-header panel-header-compact">
           <div>
@@ -357,6 +376,7 @@ export default function PlansPage() {
         </form>
       </Card>
 
+      {/* Formulario del precio por GB de uso extra, con su valor ya actualizado a IPC */}
       <Card className="p-4 pt-4">
         <div className="panel-header panel-header-compact">
           <div>
@@ -401,6 +421,7 @@ export default function PlansPage() {
         </form>
       </Card>
 
+      {/* Tabla comparativa: precio con IPC de cada plan a través de los años de referencia */}
       <Card className="p-4 pt-4">
         <div className="panel-header panel-header-compact">
           <div>
@@ -423,6 +444,7 @@ export default function PlansPage() {
                 <TableRow key={plan.key}>
                   <TableCell>{plan.name} ({plan.diskGb} GB)</TableCell>
                   {SUMMARY_YEARS.map((year) => {
+                    // Busca el precio calculado de este plan para el año; '—' si aún no existía
                     const yearPlan = (summaryByYear[year] || []).find((p) => p.key === plan.key);
                     return (
                       <TableCell key={year}>
@@ -437,6 +459,7 @@ export default function PlansPage() {
         </div>
       </Card>
 
+      {/* Confirmación antes de eliminar un plan */}
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Eliminar plan"

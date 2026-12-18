@@ -30,6 +30,7 @@ export class ExternalApiController {
     return this.api.platforms(req.apiClient);
   }
 
+  /** Cursos de la plataforma, paginados. */
   @Get('platforms/:code/courses')
   @UseGuards(ApiClientGuard)
   @ApiScopeRequired('courses')
@@ -37,6 +38,7 @@ export class ExternalApiController {
     return this.api.courses(req.apiClient, code, query);
   }
 
+  /** Matrículas (usuario-curso-rol) de la plataforma. */
   @Get('platforms/:code/enrollments')
   @UseGuards(ApiClientGuard)
   @ApiScopeRequired('enrollments')
@@ -44,6 +46,7 @@ export class ExternalApiController {
     return this.api.enrollments(req.apiClient, code, query);
   }
 
+  /** Aún no implementado: responde "not yet available" para no romper el contrato publicado. */
   @Get('platforms/:code/activity-completions')
   @UseGuards(ApiClientGuard)
   @ApiScopeRequired('activity-completions')
@@ -51,6 +54,7 @@ export class ExternalApiController {
     return this.api.notYetAvailable(req.apiClient, code, query);
   }
 
+  /** Actividad diaria agregada por usuario/curso. */
   @Get('platforms/:code/daily-activity')
   @UseGuards(ApiClientGuard)
   @ApiScopeRequired('daily-activity')
@@ -58,6 +62,7 @@ export class ExternalApiController {
     return this.api.dailyActivity(req.apiClient, code, query);
   }
 
+  /** Sesiones de Zoom sincronizadas para la plataforma. */
   @Get('platforms/:code/zoom-sessions')
   @UseGuards(ApiClientGuard)
   @ApiScopeRequired('zoom-sessions')
@@ -65,6 +70,7 @@ export class ExternalApiController {
     return this.api.zoomSessions(req.apiClient, code, query);
   }
 
+  /** Participantes de las sesiones de Zoom (asistencia real, no solo inscritos). */
   @Get('platforms/:code/zoom-participants')
   @UseGuards(ApiClientGuard)
   @ApiScopeRequired('zoom-participants')
@@ -72,6 +78,7 @@ export class ExternalApiController {
     return this.api.zoomParticipants(req.apiClient, code, query);
   }
 
+  /** Itinerarios formativos de Control Asistencia. */
   @Get('platforms/:code/attendance-itineraries')
   @UseGuards(ApiClientGuard)
   @ApiScopeRequired('attendance-itineraries')
@@ -79,6 +86,7 @@ export class ExternalApiController {
     return this.api.attendanceItineraries(req.apiClient, code, query);
   }
 
+  /** Cursos de Control Asistencia (distintos de los cursos de Moodle). */
   @Get('platforms/:code/attendance-courses')
   @UseGuards(ApiClientGuard)
   @ApiScopeRequired('attendance-courses')
@@ -86,6 +94,7 @@ export class ExternalApiController {
     return this.api.attendanceCourses(req.apiClient, code, query);
   }
 
+  /** Resultados de asistencia calculados (% asistencia por alumno/curso). */
   @Get('platforms/:code/attendance-results')
   @UseGuards(ApiClientGuard)
   @ApiScopeRequired('attendance-results')

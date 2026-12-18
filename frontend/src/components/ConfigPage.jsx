@@ -43,12 +43,14 @@ const NO_PLAN = '__none__';
 // Radix Select no admite como value de un SelectItem.
 const ALL_PROVIDERS = '__all__';
 
+// Símbolo visual (✓/✗/•) para cada ítem del detalle de test de conexión
 function getCheckPrefix(status) {
   if (status === 'ok') return '✓';
   if (status === 'error') return '✗';
   return '•';
 }
 
+// Lista de checks de un test de conexión (permisos/funciones de Web Service)
 function renderCheckList(title, checks = []) {
   if (!Array.isArray(checks) || checks.length === 0) return null;
 
@@ -73,6 +75,7 @@ function renderCheckList(title, checks = []) {
   );
 }
 
+// Etiqueta legible de la fecha de última sincronización, o aviso si nunca se sincronizó
 function formatLastSync(value) {
   if (!value) return 'Nunca sincronizada';
 
@@ -122,6 +125,7 @@ async function exportPlatformsToExcel(platforms, hostingPlans) {
   });
 }
 
+// Tiempo transcurrido de una sincronización en curso, en formato "Xm Ys"
 function formatElapsed(ms) {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
   const minutes = Math.floor(totalSeconds / 60);
@@ -161,12 +165,14 @@ export default function ConfigPage() {
   // la respuesta si sigue siendo la última petición pedida.
   const loadRequestIdRef = useRef(0);
 
+  // Refresca el reloj cada segundo solo mientras haya alguna sync en curso (para el cronómetro)
   useEffect(() => {
     if (!Object.values(syncLoading).some(Boolean)) return undefined;
     const intervalId = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(intervalId);
   }, [syncLoading]);
 
+  // Carga la lista de plataformas desde la API
   async function load() {
     const requestId = ++loadRequestIdRef.current;
     try {
@@ -226,6 +232,7 @@ export default function ConfigPage() {
     };
   }, []);
 
+  // Limpia el estado de seguimiento (loading/progreso/cronómetro) de una plataforma
   function finishSyncTracking(platformId) {
     setSyncLoading((prev) => ({ ...prev, [platformId]: false }));
     setSyncStartedAt((prev) => {
@@ -288,17 +295,21 @@ export default function ConfigPage() {
     }
   }
 
+  // Muestra un mensaje de éxito/error temporal (desaparece solo a los 4s)
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 4000);
   }
 
+  // Abre el formulario vacío para dar de alta una plataforma nueva
   function openAdd() {
     setForm(EMPTY_FORM);
     setEditingId(null);
     setShowForm(true);
   }
 
+  // Precarga el formulario con los datos de la plataforma, dejando los tokens
+  // en blanco (no se devuelven desde la API por seguridad)
   function openEdit(p) {
     setForm({
       name: p.name,
@@ -320,6 +331,8 @@ export default function ConfigPage() {
     setEditingId(null);
   }
 
+  // Alta o edición de plataforma; en edición solo envía los tokens si se rellenaron
+  // (campo vacío = mantener el token actual, no borrarlo)
   async function handleSubmit(e) {
     e.preventDefault();
     try {
@@ -361,6 +374,7 @@ export default function ConfigPage() {
     }
   }
 
+  // Abre el diálogo de confirmación; el borrado real ocurre en confirmDelete
   function handleDelete(p) {
     setDeleteTarget(p);
   }
@@ -378,6 +392,7 @@ export default function ConfigPage() {
     }
   }
 
+  // Prueba de conexión: verifica que el token tiene permisos para las funciones del Web Service
   async function handleTest(p) {
     setTestResults((prev) => ({ ...prev, [p.id]: { loading: true } }));
     try {
@@ -401,6 +416,7 @@ export default function ConfigPage() {
     });
   }
 
+  // Solicita cancelar la sincronización global en curso (no es instantáneo)
   async function handleCancelSync() {
     setCancelingSync(true);
     try {
@@ -449,6 +465,7 @@ export default function ConfigPage() {
     trackSyncOnce(p, Date.now());
   }
 
+  // Activa/desactiva una plataforma para que cuente (o no) en las métricas agregadas
   async function handleToggleActive(platform) {
     const nextActive = !platform.isActive;
     setToggleLoading((prev) => ({ ...prev, [platform.id]: true }));
@@ -469,6 +486,7 @@ export default function ConfigPage() {
     }
   }
 
+  // Formulario de alta/edición de plataforma (controlado por `form`/`editingId`)
   function renderPlatformForm() {
     return (
       <Card className="p-4 pt-4">
@@ -712,6 +730,8 @@ export default function ConfigPage() {
                   </div>
                 )}
                 {(() => {
+                  // Si tiene plan de hosting asignado, muestra su precio (con/sin IPC);
+                  // si no, cae al cálculo legado por cobro mensual fijo o costo por GB
                   const plan = hostingPlans.find((hp) => hp.key === p.hostingPlanKey);
                   if (plan) {
                     return (

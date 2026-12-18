@@ -7,17 +7,20 @@
 // esto acotado; si hace falta se puede añadir después.
 import sharp from 'sharp';
 
+// Archivo en memoria (ruta relativa dentro del paquete + contenido binario)
 export interface ScormFile {
   path: string;
   data: Buffer;
 }
 
+// Un hallazgo/corrección concreto, pensado para listarse en el frontend
 export interface OptimizeIssue {
   icon: string;
   text: string;
   type: 'cloud' | 'warn' | 'info' | 'ok';
 }
 
+// Resumen de todo lo detectado/corregido en un paquete
 export interface OptimizeReport {
   cloudProvider: string | null;
   isNested: boolean;
@@ -132,6 +135,8 @@ function flattenLaunchMismatch(files: ScormFile[]): ScormFile[] {
   });
 }
 
+// Recomprime a JPEG progresivo bajando la calidad en pasos de 10 hasta
+// quedar bajo 500 KB o tocar el suelo de calidad 20 (evita degradar demasiado)
 async function compressImage(data: Buffer): Promise<Buffer> {
   let quality = 80;
   let compressed = data;

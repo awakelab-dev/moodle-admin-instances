@@ -5,6 +5,7 @@
 // usa `new Date(ts).getHours()`, que depende de la TZ del proceso (el bug
 // que la versión portada corrige con madridDecimalHour).
 
+// Convierte "9H30"/"9:30"/"9" a horas decimales (9.5); usada para delimitar la ventana horaria
 export function parseHoraDecimal(str: string, fallback: number): number {
   if (!str) return fallback;
   const limpio = str.trim().replace(/H/gi, ':').replace(/\s/g, '');
@@ -15,6 +16,7 @@ export function parseHoraDecimal(str: string, fallback: number): number {
   return fallback;
 }
 
+// Suma los minutos de sesiones reconstruidas a partir de eventos dispersos, cortando cuando el hueco entre eventos supera el umbral de inactividad
 export function reconstruirMinutosSesion(
   eventosMs: number[],
   horarioTexto: string,
@@ -30,6 +32,7 @@ export function reconstruirMinutosSesion(
     horaFin = parseHoraDecimal(partes[1], 24);
   }
 
+  // BUG intencional a efectos de comparación: getHours() depende del TZ del proceso, no de Madrid explícitamente
   const dentroHorario = (ts: number) => {
     const d = new Date(ts);
     const h = d.getHours() + d.getMinutes() / 60;
@@ -37,7 +40,7 @@ export function reconstruirMinutosSesion(
   };
 
   const ev = eventosMs.filter(dentroHorario).sort((a, b) => a - b);
-  if (ev.length < 2) return 0;
+  if (ev.length < 2) return 0; // un solo evento no permite calcular duración
 
   const umbralMs = umbralInactividadMin * 60_000;
   let sessionStart = ev[0];
@@ -57,6 +60,7 @@ export function reconstruirMinutosSesion(
   return Math.round(totalMs / 60_000);
 }
 
+// Igual que reconstruirMinutosSesion pero devuelve el detalle de cada sesión (inicio/fin/minutos) en vez del total
 export function extraerSesiones(
   eventosMs: number[],
   horarioTexto: string,

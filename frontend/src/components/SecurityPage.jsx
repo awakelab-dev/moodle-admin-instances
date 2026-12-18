@@ -28,14 +28,17 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import ConfirmDialog from './ConfirmDialog';
 
+// Traducciones de los valores que devuelve el backend (riesgo, color del badge, tipo de patrón)
 const RISK_LABELS = { high: 'Alto', medium: 'Medio', low: 'Bajo' };
 const RISK_VARIANTS = { high: 'destructive', medium: 'outline', low: 'secondary' };
 const PATTERN_LABELS = { sequential: 'Secuencial', simultaneous: 'Simultáneo', both: 'Secuencial + Simultáneo' };
 
+// Página raíz: solo organiza las dos pestañas (patrones detectados / gestión de API keys)
 export default function SecurityPage() {
   const [tab, setTab] = useState('patterns');
   const [msg, setMsg] = useState(null);
 
+  // Muestra un toast temporal (éxito o error) y lo oculta solo tras 4s
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 4000);
@@ -79,6 +82,8 @@ export default function SecurityPage() {
   );
 }
 
+// Tabla de patrones de acceso sospechoso (posibles cuentas compartidas) ya detectados en Moodle,
+// con filtros por plataforma y nivel de riesgo
 function PatternsTab({ flash }) {
   const [platforms, setPlatforms] = useState([]);
   const [platformId, setPlatformId] = useState('');
@@ -86,12 +91,14 @@ function PatternsTab({ flash }) {
   const [patterns, setPatterns] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // Carga el combo de plataformas una sola vez, ordenado alfabéticamente
   useEffect(() => {
     getPlatforms()
       .then((data) => setPlatforms([...data].sort((a, b) => formatPlatformDisplayName(a.name).localeCompare(formatPlatformDisplayName(b.name)))))
       .catch((err) => flash(err.message, 'error'));
   }, []);
 
+  // Re-consulta los patrones cada vez que cambia algún filtro
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -162,6 +169,7 @@ function PatternsTab({ flash }) {
                   <TableCell>{p.courseName}</TableCell>
                   <TableCell>{PATTERN_LABELS[p.patternType] || p.patternType}</TableCell>
                   <TableCell className="mono">{p.ip}</TableCell>
+                  {/* usernames es un objeto (p.ej. por sesión/dispositivo); se listan todos los involucrados */}
                   <TableCell>{Object.values(p.usernames || {}).join(', ')}</TableCell>
                   <TableCell>{new Date(p.detectedAt).toLocaleString('es-CL')}</TableCell>
                 </TableRow>
@@ -174,11 +182,13 @@ function PatternsTab({ flash }) {
   );
 }
 
+// Gestión de las API keys que cada plataforma necesita para que su plugin de auditoría
+// pueda reportar patrones sospechosos a este dashboard
 function SecurityConnectionTab({ flash }) {
   const [platforms, setPlatforms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
-  const [revealedKey, setRevealedKey] = useState(null);
+  const [revealedKey, setRevealedKey] = useState(null); // key recién generada, solo visible una vez
   const [copiedId, setCopiedId] = useState(null);
   const [revokeTarget, setRevokeTarget] = useState(null);
 
@@ -194,6 +204,8 @@ function SecurityConnectionTab({ flash }) {
       .finally(() => setLoading(false));
   }
 
+  // Genera (o regenera, invalidando la anterior) la key de una plataforma; el backend solo la
+  // devuelve en texto plano esta vez, por eso se guarda aparte para mostrarla una sola vez
   async function handleGenerate(platform) {
     setBusyId(platform.id);
     setRevealedKey(null);
@@ -208,6 +220,7 @@ function SecurityConnectionTab({ flash }) {
     }
   }
 
+  // Revoca la key confirmada en el diálogo; si era la que estaba visible, deja de mostrarla
   async function handleRevoke() {
     const platform = revokeTarget;
     if (!platform) return;
@@ -225,6 +238,7 @@ function SecurityConnectionTab({ flash }) {
     }
   }
 
+  // Copia la key al portapapeles; si el navegador lo bloquea, selecciona el texto como alternativa
   async function handleCopyKey(platformId, key) {
     try {
       await navigator.clipboard.writeText(key);
@@ -263,6 +277,7 @@ function SecurityConnectionTab({ flash }) {
                   {platform.hasSecurityApiKey ? 'Key generada' : 'Sin conectar'}
                 </Badge>
               </div>
+              {/* Solo se renderiza justo después de generar/regenerar; no se puede recuperar luego */}
               {revealedKey?.platformId === platform.id && (
                 <>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

@@ -15,6 +15,7 @@ import type { PublicUser } from '../auth/auth.service';
 export class PlatformsController {
   constructor(private platformsService: PlatformsService) {}
 
+  // Lista filtrada según los permisos del usuario actual (ver PlatformsService.findAll).
   @Get()
   findAll(@CurrentUser() currentUser: PublicUser) {
     return this.platformsService.findAll(currentUser);
@@ -26,6 +27,7 @@ export class PlatformsController {
     return this.platformsService.create(dto);
   }
 
+  // Actualización parcial: solo se tocan los campos presentes en el DTO.
   @Put(':id')
   @Roles('admin')
   update(@Param('id') id: string, @Body() dto: UpdatePlatformDto) {

@@ -7,6 +7,9 @@ import { AttendanceReportsService } from './attendance-reports.service';
 import { AttendanceEnrolmentService } from './attendance-enrolment.service';
 import { AttendanceDefaultsService } from './attendance-defaults.service';
 
+// Módulo de Control Asistencia: agrupa el controller y los servicios que
+// gestionan accesos, sincronización, informes, inscripción masiva y valores
+// por defecto; depende de UsersModule para resolver permisos por rol.
 @Module({
   imports: [UsersModule],
   controllers: [AttendanceController],

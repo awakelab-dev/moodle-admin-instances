@@ -18,6 +18,7 @@ export default function InsightsPage({ lightTheme = false }) {
   const [error, setError] = useState(null);
   const [selectedSource, setSelectedSource] = useState(ALL_PLATFORMS_VALUE);
 
+  // Carga las plataformas al montar; `isMounted` evita setState tras desmontar
   useEffect(() => {
     let isMounted = true;
 

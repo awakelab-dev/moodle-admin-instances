@@ -19,6 +19,7 @@ export default function LoginPage({ onLogin, notice = null }) {
   const [error, setError] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
 
+  // Valida campos localmente y delega la autenticación real al padre vía onLogin
   async function handleSubmit(event) {
     event.preventDefault();
 
@@ -42,6 +43,7 @@ export default function LoginPage({ onLogin, notice = null }) {
     }
   }
 
+  // El banner muestra el error de login si existe, si no el aviso recibido por props (p. ej. sesión expirada)
   const bannerMessage = error || notice;
   const bannerVariant = error ? 'destructive' : notice ? 'default' : null;
 
@@ -98,6 +100,7 @@ export default function LoginPage({ onLogin, notice = null }) {
                     setForm((prev) => ({ ...prev, password: event.target.value }))
                   }
                 />
+                {/* Alterna visibilidad de la contraseña */}
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}

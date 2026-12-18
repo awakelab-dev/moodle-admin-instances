@@ -63,6 +63,7 @@ export default function MargenesPage({
   const [storageHistoryRangeEndKey, setStorageHistoryRangeEndKey] = useState('');
   const [marginFilter, setMarginFilter] = useState('all');
 
+  // Combina plataformas activas con su histórico, preservando el orden/color de currentPlatforms
   const storageHistoryPlatforms = useMemo(() => {
     const historyPlatforms = Array.isArray(storageHistory?.platforms) ? storageHistory.platforms : [];
     if (!historyPlatforms.length) return [];
@@ -92,6 +93,7 @@ export default function MargenesPage({
     return orderedPlatforms;
   }, [storageHistory, currentPlatforms, awakelabOnly]);
 
+  // Agrupa los puntos del histórico global según la granularidad elegida (mes/trimestre/etc.)
   const globalStorageHistoryGroupedPoints = useMemo(() => {
     const points = Array.isArray(storageHistory?.points) ? storageHistory.points : [];
     return buildGroupedGlobalStoragePoints(points, storageHistoryGroupBy);
@@ -106,6 +108,7 @@ export default function MargenesPage({
     [globalStorageHistoryGroupedPoints]
   );
 
+  // Reinicia el rango seleccionado a "todo" cada vez que cambia la granularidad o los puntos disponibles
   useEffect(() => {
     if (!globalStorageHistoryGroupedPoints.length) {
       setStorageHistoryRangeStartKey('');
@@ -119,6 +122,7 @@ export default function MargenesPage({
     );
   }, [storageHistoryGroupBy, globalStorageHistoryGroupedPoints]);
 
+  // Recorta los puntos agrupados al rango Desde/Hasta elegido (normalizando si están invertidos)
   const globalStorageHistoryPoints = useMemo(() => {
     if (!globalStorageHistoryGroupedPoints.length) return [];
 
@@ -159,6 +163,7 @@ export default function MargenesPage({
     [globalStorageHistoryPoints]
   );
 
+  // Calcula ingreso/costo/margen por plataforma en el rango seleccionado, basado en GB consumidos y plan de hosting
   const marginPlatforms = useMemo(() => {
     if (!selectedGlobalHistoryKeySet.size) return [];
 
@@ -233,6 +238,7 @@ export default function MargenesPage({
     return currentPlatforms.filter((platform) => !platformsWithMargin.has(platform.source));
   }, [currentPlatforms, marginPlatforms]);
 
+  // Filtra el set de plataformas con margen según el toggle "todas/positivo/negativo"
   const marginChartPlatforms = useMemo(() => {
     if (marginFilter === 'positive') {
       return marginPlatforms.filter((platform) => Number(platform.margin || 0) >= 0);
@@ -243,11 +249,13 @@ export default function MargenesPage({
     return marginPlatforms;
   }, [marginPlatforms, marginFilter]);
 
+  // Monedas distintas presentes en el set filtrado; si hay más de una, el gráfico no se muestra (no se mezclan monedas)
   const marginCurrencies = useMemo(
     () => Array.from(new Set(marginChartPlatforms.map((platform) => platform.currency).filter(Boolean))),
     [marginChartPlatforms]
   );
 
+  // Dataset del gráfico de barras, con color por margen positivo/negativo
   const marginComparisonData = useMemo(
     () => ({
       labels: marginChartPlatforms.map((platform) => formatPlatformDisplayName(platform.name)),

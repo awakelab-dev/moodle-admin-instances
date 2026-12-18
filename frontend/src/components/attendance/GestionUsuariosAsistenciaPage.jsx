@@ -18,15 +18,18 @@ export default function GestionUsuariosAsistenciaPage() {
   const [selectedItineraryIds, setSelectedItineraryIds] = useState([]);
   const [saving, setSaving] = useState(false);
 
+  // Carga inicial de usuarios e itinerarios
   useEffect(() => {
     load();
   }, []);
 
+  // Muestra un aviso temporal (éxito o error) que desaparece solo
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 4000);
   }
 
+  // Trae en paralelo la lista de cuentas "usuario" y los itinerarios disponibles
   async function load() {
     setLoading(true);
     try {
@@ -40,6 +43,7 @@ export default function GestionUsuariosAsistenciaPage() {
     }
   }
 
+  // Selecciona un usuario y carga los itinerarios que ya tiene asignados
   async function openUser(user) {
     setSelectedUserId(user.id);
     try {
@@ -50,12 +54,14 @@ export default function GestionUsuariosAsistenciaPage() {
     }
   }
 
+  // Marca/desmarca un itinerario en la selección local (aún no persistida)
   function toggleItinerary(itineraryId) {
     setSelectedItineraryIds((prev) =>
       prev.includes(itineraryId) ? prev.filter((id) => id !== itineraryId) : [...prev, itineraryId]
     );
   }
 
+  // Persiste la lista de itinerarios visibles para el usuario seleccionado
   async function handleSave() {
     setSaving(true);
     try {

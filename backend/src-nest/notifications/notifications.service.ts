@@ -52,6 +52,7 @@ const DEFAULT_PLATFORM_SETTINGS = {
 export class NotificationsService {
   constructor(private prisma: PrismaService) {}
 
+  /** Catálogo completo de disparadores soportados (para el panel de admin). */
   listTriggers() {
     return NOTIFICATION_TRIGGERS;
   }
@@ -135,6 +136,7 @@ export class NotificationsService {
 
   // ─── Reglas (disparador ↔ plantilla) ───
 
+  /** Reglas globales y, si se pide una plataforma, también las específicas suyas. */
   listRules(platformId?: string) {
     return this.prisma.notificationRule.findMany({
       where: platformId ? { OR: [{ platformId }, { platformId: null }] } : undefined,
@@ -173,6 +175,7 @@ export class NotificationsService {
     });
   }
 
+  /** Borra una regla normal (no toca las filas de variante de su mismo trigger). */
   async deleteRule(id: string) {
     const rule = await this.prisma.notificationRule.findUnique({ where: { id } });
     if (!rule) throw new NotFoundException('Regla no encontrada.');
@@ -300,12 +303,14 @@ export class NotificationsService {
     );
   }
 
+  /** Ajustes guardados de la plataforma, con los defaults de abajo rellenando lo que falte. */
   async getPlatformSettings(platformId: string) {
     const platform = await this.prisma.platform.findUnique({ where: { id: platformId } });
     if (!platform) throw new NotFoundException('Plataforma no encontrada.');
     return { ...DEFAULT_PLATFORM_SETTINGS, ...((platform.notificationSettings as object) ?? {}) };
   }
 
+  /** Fusiona solo los campos presentes en el DTO sobre los ajustes actuales. */
   async updatePlatformSettings(platformId: string, dto: UpdatePlatformSettingsDto) {
     const current = await this.getPlatformSettings(platformId);
     const next = {
@@ -528,6 +533,7 @@ export class NotificationsService {
 
   // ─── Seguimiento (panel del dashboard) ───
 
+  /** Historial de envíos reportados por el plugin, más reciente primero. */
   async listDeliveryLog(params: { platformId?: string; trigger?: string; limit?: number }) {
     return this.prisma.notificationDeliveryLog.findMany({
       where: {

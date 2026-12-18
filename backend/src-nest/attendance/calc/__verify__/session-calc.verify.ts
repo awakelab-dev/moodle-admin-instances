@@ -19,6 +19,7 @@ import * as legacy from './legacy-reference';
 
 let failures = 0;
 
+// Compara por valor serializado (vale para primitivos y arrays/objetos simples) e imprime el resultado
 function assertEqual(label: string, actual: unknown, expected: unknown) {
   const ok = JSON.stringify(actual) === JSON.stringify(expected);
   console.log(`${ok ? '✅' : '❌'} ${label}: actual=${JSON.stringify(actual)} expected=${JSON.stringify(expected)}`);

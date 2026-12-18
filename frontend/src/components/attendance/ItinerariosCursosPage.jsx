@@ -34,6 +34,7 @@ import ConfirmDialog from '../ConfirmDialog';
 const EMPTY_ITINERARY_FORM = { name: '', platformId: '', entityName: '', cif: '' };
 const EMPTY_COURSE_FORM = { platformId: '', moodleCourseId: '', entityName: '', cif: '' };
 
+// Carga la imagen del curso vía blob autenticado (ver getAttendanceImageProxyUrlBlob) y libera el objectURL al desmontar
 function CourseImage({ courseId, alt }) {
   const [src, setSrc] = useState(null);
   useEffect(() => {
@@ -99,15 +100,18 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
     load();
   }, []);
 
+  // Recarga cursos cada vez que cambia el itinerario seleccionado (o se quita el filtro)
   useEffect(() => {
     loadCourses(selectedItineraryId);
   }, [selectedItineraryId]);
 
+  // Muestra un aviso temporal (éxito o error) que desaparece solo
   function flash(text, type = 'success') {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 4000);
   }
 
+  // Carga plataformas e itinerarios en paralelo
   async function load() {
     setLoading(true);
     try {
@@ -121,6 +125,7 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
     }
   }
 
+  // Trae los cursos registrados, opcionalmente filtrados por itinerario
   async function loadCourses(itineraryId) {
     try {
       const list = await getAttendanceCourses(itineraryId || undefined);
@@ -130,12 +135,14 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
     }
   }
 
+  // Abre el formulario de itinerario en blanco (modo creación)
   function openNewItineraryForm() {
     setEditingItineraryId(null);
     setItineraryForm(EMPTY_ITINERARY_FORM);
     setShowItineraryForm(true);
   }
 
+  // Abre el formulario de itinerario precargado con sus datos (modo edición)
   function openEditItineraryForm(itinerary) {
     setEditingItineraryId(itinerary.id);
     setItineraryForm({
@@ -147,6 +154,7 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
     setShowItineraryForm(true);
   }
 
+  // Crea o actualiza el itinerario según si hay un id en edición
   async function handleSubmitItinerary(e) {
     e.preventDefault();
     try {
@@ -166,6 +174,7 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
     }
   }
 
+  // Borra el itinerario y limpia el filtro seleccionado si era el que se borró
   async function handleDeleteItinerary() {
     try {
       await deleteAttendanceItinerary(deleteItineraryTarget.id);
@@ -178,6 +187,8 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
     }
   }
 
+  // Registra un curso nuevo; usa el itinerario del dropdown seleccionado para
+  // asociarlo directamente al filtro activo (si no hay filtro, queda sin itinerario)
   async function handleRegisterCourse(e) {
     e.preventDefault();
     try {
@@ -195,6 +206,7 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
     }
   }
 
+  // Borra el curso de asistencia junto con sus reglas y resultados (ver ConfirmDialog de abajo)
   async function handleDeleteCourse() {
     try {
       await deleteAttendanceCourse(deleteCourseTarget.id);
@@ -206,6 +218,7 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
     }
   }
 
+  // Sincroniza asistencia de un curso puntual; disponible también para attendance_user
   async function handleSync(course) {
     setSyncingId(course.id);
     try {
@@ -218,6 +231,7 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
     }
   }
 
+  // Reordena los cursos registrados según el orden de secciones de un curso padre en Moodle
   async function handleSyncOrderFromMoodle() {
     if (!parentCourseIdInput) return;
     setSyncingOrder(true);
@@ -237,11 +251,13 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
     }
   }
 
+  // Reordena manualmente un curso una posición arriba/abajo (sustituye el drag & drop del original)
   async function handleMove(course, direction) {
     const idx = courses.findIndex((c) => c.id === course.id);
     const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
     if (swapIdx < 0 || swapIdx >= courses.length) return;
     const next = [...courses];
+    // Actualización optimista: se reordena en pantalla antes de confirmar con el backend
     [next[idx], next[swapIdx]] = [next[swapIdx], next[idx]];
     setCourses(next);
     try {
@@ -285,6 +301,7 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
           </SelectContent>
         </Select>
 
+        {/* Gestión de itinerarios/cursos (crear, editar, borrar, reordenar) solo para admin/attendance_admin */}
         {isAdmin && (
           <>
             <Button type="button" size="sm" variant="outline" onClick={openNewItineraryForm}>
@@ -429,6 +446,7 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
               <Button size="sm" onClick={() => onOpenCourse?.(course)}>
                 Ver curso
               </Button>
+              {/* Reordenar/borrar solo para admin/attendance_admin; ver/sincronizar es para cualquier rol */}
               {isAdmin && (
                 <>
                   <Button size="sm" variant="outline" onClick={() => handleMove(course, 'up')} disabled={idx === 0}>
