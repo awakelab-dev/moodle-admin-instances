@@ -425,4 +425,11 @@ export const deleteAttendanceConditionalRule = (platformId, instanceId) => reque
 export const getAttendanceDefaults = () => request('/attendance/defaults', { cache: 'no-store' });
 export const updateAttendanceDefaults = (data) => request('/attendance/defaults', { method: 'PUT', body: JSON.stringify(data) });
 
+// Qué itinerarios ve cada cuenta "attendance_user" (asignado por admin/attendance_admin).
+export const getAttendanceUsers = () => request('/attendance/attendance-users', { cache: 'no-store' });
+export const getAttendanceUserItineraryAccess = (userId) =>
+  request(`/attendance/attendance-users/${userId}/itineraries`, { cache: 'no-store' });
+export const setAttendanceUserItineraryAccess = (userId, itineraryIds) =>
+  request(`/attendance/attendance-users/${userId}/itineraries`, { method: 'PUT', body: JSON.stringify({ itineraryIds }) });
+
 export const getAttendanceImageProxyUrl = (courseId) => `${BASE}/attendance/image-proxy?courseId=${encodeURIComponent(courseId)}`;

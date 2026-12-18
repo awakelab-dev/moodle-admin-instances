@@ -70,7 +70,9 @@ async function getAttendanceImageProxyUrlBlob(courseId) {
 }
 
 export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
-  const isAdmin = userRole === 'admin';
+  // attendance_admin tiene el mismo nivel de escritura que "admin" dentro de
+  // este módulo; attendance_user (y cualquier otro rol) solo ve y sincroniza.
+  const isAdmin = userRole === 'admin' || userRole === 'attendance_admin';
 
   const [platforms, setPlatforms] = useState([]);
   const [itineraries, setItineraries] = useState([]);

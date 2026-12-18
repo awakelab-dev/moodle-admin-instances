@@ -52,4 +52,66 @@ export class AttendanceAccessService {
   async permittedPlatformIds(user: PublicUser): Promise<string[] | null> {
     return this.users.getPermittedPlatformIds(user);
   }
+
+  // `attendance_user` solo ve los itinerarios que le asignó un
+  // attendance_admin/admin (AttendanceUserItineraryAccess) — devuelve `null`
+  // para cualquier otro rol (sin restricción por itinerario), igual que
+  // permittedPlatformIds hace con las plataformas.
+  async permittedItineraryIds(user: PublicUser): Promise<string[] | null> {
+    if (user.role !== 'attendance_user') return null;
+    const rows = await this.prisma.attendanceUserItineraryAccess.findMany({
+      where: { userId: user.id },
+      select: { itineraryId: true },
+    });
+    return rows.map((r) => r.itineraryId);
+  }
+
+  async assertItineraryAllowed(user: PublicUser, itineraryId: string | null) {
+    const permitted = await this.permittedItineraryIds(user);
+    if (permitted === null) return;
+    if (!itineraryId || !permitted.includes(itineraryId)) {
+      throw new ForbiddenException('No tienes este itinerario asignado.');
+    }
+  }
+
+  // Combina la comprobación de plataforma (ya existente para `limited`) con
+  // la de itinerario (nueva, para `attendance_user`) — un curso suelto sin
+  // itinerario nunca es visible para `attendance_user`.
+  async assertCourseAllowed(user: PublicUser, course: { platformId: string; itineraryId: string | null }) {
+    await this.assertPlatformAllowed(user, course.platformId);
+    await this.assertItineraryAllowed(user, course.itineraryId);
+  }
+
+  // ───── Gestión de accesos (solo admin/attendance_admin) ─────
+
+  // attendance_admin no tiene acceso a Configuración → Usuarios (fuera de su
+  // única sección permitida), así que necesita su propia forma, acotada, de
+  // ver qué cuentas "attendance_user" existen para poder asignarles
+  // itinerarios — sin exponerle el resto de la gestión de usuarios.
+  async listAttendanceUsers() {
+    return this.prisma.authUser.findMany({
+      where: { role: 'attendance_user' },
+      select: { id: true, username: true, displayName: true },
+      orderBy: { displayName: 'asc' },
+    });
+  }
+
+  async listUserItineraryAccess(userId: string) {
+    const rows = await this.prisma.attendanceUserItineraryAccess.findMany({ where: { userId } });
+    return rows.map((r) => r.itineraryId);
+  }
+
+  // Reemplaza por completo el conjunto de itinerarios asignados a un
+  // usuario (más simple de razonar desde el frontend que altas/bajas
+  // sueltas: la pantalla manda la lista completa de checkboxes marcados).
+  async setUserItineraryAccess(userId: string, itineraryIds: string[]) {
+    await this.prisma.$transaction([
+      this.prisma.attendanceUserItineraryAccess.deleteMany({ where: { userId } }),
+      this.prisma.attendanceUserItineraryAccess.createMany({
+        data: itineraryIds.map((itineraryId) => ({ userId, itineraryId })),
+        skipDuplicates: true,
+      }),
+    ]);
+    return this.listUserItineraryAccess(userId);
+  }
 }

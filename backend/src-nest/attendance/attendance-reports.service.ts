@@ -42,7 +42,7 @@ export class AttendanceReportsService {
 
   private async loadCourseAndResults(courseId: string, currentUser: PublicUser, groupId?: number, userQuery?: string) {
     const course = await this.access.getPlatformForCourse(courseId);
-    await this.access.assertPlatformAllowed(currentUser, course.platformId);
+    await this.access.assertCourseAllowed(currentUser, course);
 
     const rules = await this.prisma.attendanceGroupRule.findMany({ where: { courseId } });
     const ruleByGroupId = new Map(rules.map((r) => [r.moodleGroupId, r]));

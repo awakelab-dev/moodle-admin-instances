@@ -22,6 +22,16 @@ enum AuthRole {
   // (ve todas las plataformas, no una whitelist) — ver
   // UsersService.getPermittedPlatformIds.
   config_viewer
+  // Roles exclusivos del módulo Control Asistencia (2026-12-18, encargo de
+  // Leonardo): quien tiene uno de estos dos roles ve SOLO esa sección, nada
+  // más de Moodle Insights (igual que config_viewer con Storage). Dentro del
+  // módulo: attendance_admin puede todo lo que hoy hace "admin" (crear/editar
+  // itinerarios y cursos, reordenar desde Moodle, inscripción, reglas
+  // condicionales) y además asigna itinerarios a attendance_user; attendance_user
+  // solo ve los itinerarios/cursos que se le asignen (AttendanceUserItineraryAccess)
+  // y puede generar informes, pero no crear/editar nada.
+  attendance_admin
+  attendance_user
 }
 
 enum SyncStatus {
@@ -600,7 +610,8 @@ model AuthUser {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  platformAccess UserPlatformAccess[]
+  platformAccess           UserPlatformAccess[]
+  attendanceItineraryAccess AttendanceUserItineraryAccess[]
 
   @@map("auth_users")
 }
@@ -688,9 +699,28 @@ model AttendanceItinerary {
   // Para la API para sistemas (?changedSince=).
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
 
-  courses AttendanceCourse[]
+  courses    AttendanceCourse[]
+  userAccess AttendanceUserItineraryAccess[]
 
   @@map("attendance_itineraries")
+}
+
+// Qué itinerarios puede ver un usuario de rol "attendance_user" en Control
+// Asistencia (asignado por un "attendance_admin" o un "admin"). Mismo patrón
+// que UserPlatformAccess, pero a nivel de itinerario en vez de plataforma —
+// aquí la restricción es más fina porque varios itinerarios de Control
+// Asistencia pueden compartir la misma Platform.
+model AttendanceUserItineraryAccess {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  itineraryId String   @map("itinerary_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user      AuthUser            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  itinerary AttendanceItinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, itineraryId])
+  @@map("attendance_user_itinerary_access")
 }
 
 // Curso Moodle dado de alta en Control Asistencia (antes "registeredCourses").

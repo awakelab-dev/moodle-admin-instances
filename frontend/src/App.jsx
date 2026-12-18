@@ -37,6 +37,7 @@ const AccountPage = lazy(() => import('./components/AccountPage'));
 const ItinerariosCursosPage = lazy(() => import('./components/attendance/ItinerariosCursosPage'));
 const ReportesAsistenciaPage = lazy(() => import('./components/attendance/ReportesAsistenciaPage'));
 const CursoDetallePage = lazy(() => import('./components/attendance/CursoDetallePage'));
+const GestionUsuariosAsistenciaPage = lazy(() => import('./components/attendance/GestionUsuariosAsistenciaPage'));
 const ROLE_LABELS = {
   admin: 'Acceso total',
   limited: 'Sin sincronización',
@@ -185,12 +186,29 @@ export default function App() {
   // grupo Storage, pero sus endpoints siguen siendo admin-only, así que no
   // se le da acceso a esa vista — daría una pantalla rota).
   const isConfigViewer = currentUserRole === 'config_viewer';
+  // attendance_admin/attendance_user (2026-12-18, encargo de Leonardo) son,
+  // igual que config_viewer, roles exclusivos de una única sección: ven SOLO
+  // Control Asistencia, nada más de Moodle Insights. attendance_admin puede
+  // todo lo que hoy hace "admin" dentro del módulo (crear/editar itinerarios
+  // y cursos); attendance_user solo ve lo asignado y genera informes — esa
+  // restricción fina vive en el backend (AttendanceAccessService), aquí solo
+  // se oculta lo que no debería ni intentar abrir (crear/editar/reordenar).
+  const isAttendanceAdmin = currentUserRole === 'attendance_admin';
+  const isAttendanceUser = currentUserRole === 'attendance_user';
+  const isAttendanceOnly = isAttendanceAdmin || isAttendanceUser;
   const STORAGE_SECTION_VIEWS = [
     'cuotas-almacenamiento',
     'costos-plataforma',
     'historico-consumos',
     'margenes',
   ];
+  const ATTENDANCE_VIEWS = new Set([
+    'asistencia-cursos',
+    'asistencia-curso-detalle',
+    'asistencia-reportes',
+    'asistencia-usuarios',
+    'account',
+  ]);
   // Storage/Configuración/Usuarios son exclusivos de superadmin — si un
   // usuario "limited" tuviera alguna de estas vistas en su estado (p. ej.
   // quedó guardada de una sesión anterior con otro rol), se le manda al
@@ -198,7 +216,9 @@ export default function App() {
   const ADMIN_ONLY_VIEWS = new Set([...STORAGE_SECTION_VIEWS, 'detail', 'config', 'users', 'plans', 'notifications']);
   const CONFIG_VIEWER_VIEWS = new Set([...STORAGE_SECTION_VIEWS, 'detail', 'account']);
   let resolvedView = view === 'detail' && !selectedPlatform ? 'cuotas-almacenamiento' : view;
-  if (isConfigViewer) {
+  if (isAttendanceOnly) {
+    if (!ATTENDANCE_VIEWS.has(resolvedView)) resolvedView = 'asistencia-cursos';
+  } else if (isConfigViewer) {
     if (!CONFIG_VIEWER_VIEWS.has(resolvedView)) resolvedView = 'cuotas-almacenamiento';
   } else if (!isAdmin && ADMIN_ONLY_VIEWS.has(resolvedView)) {
     resolvedView = 'insights';
@@ -308,6 +328,7 @@ export default function App() {
       />
     ),
     'asistencia-reportes': <ReportesAsistenciaPage initialCourse={selectedAttendanceCourse} />,
+    'asistencia-usuarios': <GestionUsuariosAsistenciaPage />,
     notifications: <NotificationsPage />,
     scorm: <ScormPage />,
     security: <SecurityPage />,
@@ -353,7 +374,7 @@ export default function App() {
         </div>
 
         <nav className="sidebar-nav" aria-label="Secciones principales">
-          {(isAdmin || isConfigViewer) && (
+          {!isAttendanceOnly && (isAdmin || isConfigViewer) && (
             <>
               <button
                 type="button"
@@ -417,7 +438,7 @@ export default function App() {
             </>
           )}
 
-          {!isConfigViewer && (
+          {!isConfigViewer && !isAttendanceOnly && (
           <button
             type="button"
             className="sidebar-nav-category"
@@ -432,7 +453,7 @@ export default function App() {
           </button>
           )}
 
-          {!isConfigViewer && insightsNavExpanded && (
+          {!isConfigViewer && !isAttendanceOnly && insightsNavExpanded && (
             <div className="sidebar-nav-group">
               <button
                 type="button"
@@ -504,12 +525,22 @@ export default function App() {
                     <FileSpreadsheet size={16} />
                     Informes
                   </button>
+                  {(isAdmin || isAttendanceAdmin) && (
+                    <button
+                      type="button"
+                      className={`sidebar-nav-item ${resolvedView === 'asistencia-usuarios' ? 'active' : ''}`}
+                      onClick={() => setView('asistencia-usuarios')}
+                    >
+                      <Users size={16} />
+                      Gestión de usuarios
+                    </button>
+                  )}
                 </div>
               )}
             </>
           )}
 
-          {isAdmin && (
+          {isAdmin && !isAttendanceOnly && (
             <>
               <button
                 type="button"

@@ -19,12 +19,28 @@ import { ReorderCoursesDto } from './dto/reorder-courses.dto';
 import { SyncOrderFromMoodleDto } from './dto/sync-order-from-moodle.dto';
 import { BulkEnrolDto } from './dto/bulk-enrol.dto';
 import { CreateConditionalRuleDto } from './dto/create-conditional-rule.dto';
+import { SetUserItineraryAccessDto } from './dto/set-user-itinerary-access.dto';
 import { AttendanceWriteGuard } from './attendance-write.guard';
 
-// Mapeo de roles de la app original a los de Moodle Insights: "admin" ->
-// admin (alta/baja/reordenar de cursos e itinerarios), "viewer" -> admin +
-// limited (consultar, sincronizar, informes, inscripciones). config_viewer
-// no entra a este módulo (solo ve Storage, por diseño existente).
+// Roles de este módulo (2026-12-18, encargo de Leonardo): además de "admin"
+// (superadmin, acceso total a todo Insights) hay dos roles EXCLUSIVOS de
+// Control Asistencia, que no ven ninguna otra sección de Insights:
+// - attendance_admin: igual que "admin" dentro de este módulo (alta/baja de
+//   cursos e itinerarios, reordenar desde Moodle, inscripción, reglas
+//   condicionales) + asigna itinerarios a attendance_user.
+// - attendance_user: solo ve los itinerarios/cursos que se le asignaron
+//   (AttendanceUserItineraryAccess, filtrado en access.permittedItineraryIds/
+//   assertCourseAllowed) y puede sincronizar y generar informes, pero no
+//   crear/editar/borrar nada ni hacer inscripción masiva/condicional.
+// "limited" (rol general de Insights) y config_viewer no entran a este
+// módulo — Control Asistencia ya no se activa por el rol general.
+// Además del propio host de la plataforma Moodle del curso, el proxy de
+// imágenes también admite estos hosts de confianza: servidores de archivos
+// propios de Awakelab usados para banners/portadas genéricos de curso (no
+// son el Moodle del cliente, así que no llevan token de WS). Cualquier otro
+// host sigue bloqueado — el proxy no es un proxy HTTP abierto.
+const TRUSTED_IMAGE_HOSTS = ['media.awakelab.world'];
+
 @Controller('attendance')
 @UseGuards(AttendanceWriteGuard)
 export class AttendanceController {
@@ -39,18 +55,23 @@ export class AttendanceController {
 
   // ───────────────────── Itinerarios ─────────────────────
 
+  @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('itineraries')
   async listItineraries(@CurrentUser() user: PublicUser) {
-    const permitted = await this.access.permittedPlatformIds(user);
+    const permittedPlatforms = await this.access.permittedPlatformIds(user);
+    const permittedItineraries = await this.access.permittedItineraryIds(user);
     return this.prisma.attendanceItinerary.findMany({
-      where: permitted ? { platformId: { in: permitted } } : undefined,
+      where: {
+        ...(permittedPlatforms ? { platformId: { in: permittedPlatforms } } : {}),
+        ...(permittedItineraries ? { id: { in: permittedItineraries } } : {}),
+      },
       orderBy: { createdAt: 'asc' },
       include: { _count: { select: { courses: true } } },
     });
   }
 
   @Post('itineraries')
-  @Roles('admin')
+  @Roles('admin', 'attendance_admin')
   async createItinerary(@Body() dto: CreateItineraryDto) {
     return this.prisma.attendanceItinerary.create({
       data: { ...dto, parentCourseId: dto.parentCourseId ?? 0 },
@@ -58,13 +79,13 @@ export class AttendanceController {
   }
 
   @Put('itineraries/:id')
-  @Roles('admin')
+  @Roles('admin', 'attendance_admin')
   async updateItinerary(@Param('id') id: string, @Body() dto: UpdateItineraryDto) {
     return this.prisma.attendanceItinerary.update({ where: { id }, data: dto });
   }
 
   @Delete('itineraries/:id')
-  @Roles('admin')
+  @Roles('admin', 'attendance_admin')
   async deleteItinerary(@Param('id') id: string) {
     await this.prisma.attendanceCourse.updateMany({ where: { itineraryId: id }, data: { itineraryId: null } });
     await this.prisma.attendanceItinerary.delete({ where: { id } });
@@ -73,20 +94,23 @@ export class AttendanceController {
 
   // ───────────────────── Cursos ─────────────────────
 
+  @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses')
   async listCourses(@CurrentUser() user: PublicUser, @Query('itineraryId') itineraryId?: string) {
-    const permitted = await this.access.permittedPlatformIds(user);
+    if (itineraryId) await this.access.assertItineraryAllowed(user, itineraryId);
+    const permittedPlatforms = await this.access.permittedPlatformIds(user);
+    const permittedItineraries = await this.access.permittedItineraryIds(user);
     return this.prisma.attendanceCourse.findMany({
       where: {
-        ...(itineraryId ? { itineraryId } : {}),
-        ...(permitted ? { platformId: { in: permitted } } : {}),
+        ...(itineraryId ? { itineraryId } : permittedItineraries ? { itineraryId: { in: permittedItineraries } } : {}),
+        ...(permittedPlatforms ? { platformId: { in: permittedPlatforms } } : {}),
       },
       orderBy: { sortOrder: 'asc' },
     });
   }
 
   @Post('courses/register')
-  @Roles('admin')
+  @Roles('admin', 'attendance_admin')
   async registerCourse(@Body() dto: RegisterCourseDto, @CurrentUser() user: PublicUser) {
     await this.access.assertPlatformAllowed(user, dto.platformId);
     const platform = await this.prisma.platform.findUniqueOrThrow({ where: { id: dto.platformId } });
@@ -187,20 +211,20 @@ export class AttendanceController {
   }
 
   @Put('courses/:id/settings')
-  @Roles('admin')
+  @Roles('admin', 'attendance_admin')
   async updateCourseSettings(@Param('id') id: string, @Body() dto: UpdateCourseSettingsDto) {
     return this.prisma.attendanceCourse.update({ where: { id }, data: dto });
   }
 
   @Put('courses/order')
-  @Roles('admin')
+  @Roles('admin', 'attendance_admin')
   async reorderCourses(@Body() dto: ReorderCoursesDto) {
     await Promise.all(dto.orderedCourseIds.map((id, index) => this.prisma.attendanceCourse.update({ where: { id }, data: { sortOrder: index } })));
     return { ok: true };
   }
 
   @Delete('courses/:id')
-  @Roles('admin')
+  @Roles('admin', 'attendance_admin')
   async deleteCourse(@Param('id') id: string) {
     await this.prisma.attendanceCourse.delete({ where: { id } });
     return { ok: true };
@@ -213,7 +237,7 @@ export class AttendanceController {
   // Puerto directo de server.ts:2352 (handleSyncOrderFromMoodle en el
   // original); los cursos registrados sin coincidencia van al final.
   @Post('courses/sync-order-from-moodle')
-  @Roles('admin')
+  @Roles('admin', 'attendance_admin')
   async syncOrderFromMoodle(@Body() dto: SyncOrderFromMoodleDto, @CurrentUser() user: PublicUser) {
     const registered = await this.prisma.attendanceCourse.findMany({
       where: dto.itineraryId ? { itineraryId: dto.itineraryId } : {},
@@ -274,11 +298,11 @@ export class AttendanceController {
 
   // ───────────────────── Reglas de grupo + calendario ─────────────────────
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses/:courseId/groups')
   async listMoodleGroups(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
     const course = await this.access.getPlatformForCourse(courseId);
-    await this.access.assertPlatformAllowed(user, course.platformId);
+    await this.access.assertCourseAllowed(user, course);
     const client = this.access.clientFor(course.platform);
     // Puerto de server.ts:1925-1980: el original usa axios directo y trata
     // cualquier respuesta que no sea un array (p. ej. una excepción de
@@ -318,19 +342,19 @@ export class AttendanceController {
     }
   }
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses/:courseId/group-rules')
   async listGroupRules(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
     const course = await this.access.getPlatformForCourse(courseId);
-    await this.access.assertPlatformAllowed(user, course.platformId);
+    await this.access.assertCourseAllowed(user, course);
     return this.prisma.attendanceGroupRule.findMany({ where: { courseId } });
   }
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin')
   @Put('courses/:courseId/group-rules')
   async upsertGroupRule(@Param('courseId') courseId: string, @Body() dto: UpsertGroupRuleDto, @CurrentUser() user: PublicUser) {
     const course = await this.access.getPlatformForCourse(courseId);
-    await this.access.assertPlatformAllowed(user, course.platformId);
+    await this.access.assertCourseAllowed(user, course);
     // El formulario envía fechas en formato "YYYY-MM-DD" (de un <input
     // type="date">), pero Prisma exige un DateTime ISO completo.
     const data = { ...dto, startDate: new Date(dto.startDate), endDate: new Date(dto.endDate) };
@@ -341,11 +365,11 @@ export class AttendanceController {
     });
   }
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin')
   @Delete('courses/:courseId/group-rules/:moodleGroupId')
   async deleteGroupRule(@Param('courseId') courseId: string, @Param('moodleGroupId', ParseIntPipe) moodleGroupId: number, @CurrentUser() user: PublicUser) {
     const course = await this.access.getPlatformForCourse(courseId);
-    await this.access.assertPlatformAllowed(user, course.platformId);
+    await this.access.assertCourseAllowed(user, course);
     const existing = await this.prisma.attendanceGroupRule.findUnique({ where: { courseId_moodleGroupId: { courseId, moodleGroupId } } });
     if (!existing) throw new NotFoundException('No existe una regla de asistencia para ese grupo.');
     await this.prisma.attendanceGroupRule.delete({ where: { courseId_moodleGroupId: { courseId, moodleGroupId } } });
@@ -354,17 +378,17 @@ export class AttendanceController {
 
   // ───────────────────── Sincronización ─────────────────────
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin', 'attendance_user')
   @Post('courses/:courseId/sync')
   async syncCourse(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
     return this.sync.syncCourse(courseId, user);
   }
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses/:courseId/diagnostics')
   async diagnostics(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
     const course = await this.access.getPlatformForCourse(courseId);
-    await this.access.assertPlatformAllowed(user, course.platformId);
+    await this.access.assertCourseAllowed(user, course);
     const client = this.access.clientFor(course.platform);
 
     // Puerto literal de server.ts:3081-3146 (probe + clasificación por
@@ -422,11 +446,11 @@ export class AttendanceController {
     return { ok: failing.length === 0, summary, results };
   }
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses/:courseId/activity-range')
   async activityRange(@Param('courseId') courseId: string, @CurrentUser() user: PublicUser) {
     const course = await this.access.getPlatformForCourse(courseId);
-    await this.access.assertPlatformAllowed(user, course.platformId);
+    await this.access.assertCourseAllowed(user, course);
 
     // Rango de fechas con minutos de asistencia reales ya sincronizados, para
     // que el informe no haya que "adivinar" qué semana consultar.
@@ -444,7 +468,7 @@ export class AttendanceController {
 
   // ───────────────────── Informes ─────────────────────
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses/:courseId/reports/weekly')
   async weeklyReport(
     @Param('courseId') courseId: string,
@@ -475,7 +499,7 @@ export class AttendanceController {
     return res.json({ ok: true, data });
   }
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('courses/:courseId/reports/daily')
   async dailyReport(
     @Param('courseId') courseId: string,
@@ -499,19 +523,19 @@ export class AttendanceController {
 
   // ───────────────────── Inscripción masiva/condicional ─────────────────────
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin')
   @Get('platforms/:platformId/moodle-courses')
   async moodleCourses(@Param('platformId') platformId: string, @CurrentUser() user: PublicUser) {
     return this.enrolment.listMoodleCourses(platformId, user);
   }
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin')
   @Get('platforms/:platformId/moodle-courses/:moodleCourseId/users')
   async moodleEnrolledUsers(@Param('platformId') platformId: string, @Param('moodleCourseId', ParseIntPipe) moodleCourseId: number, @CurrentUser() user: PublicUser) {
     return this.enrolment.listEnrolledUsers(platformId, moodleCourseId, user);
   }
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin')
   @Post('platforms/:platformId/bulk-enrol')
   async bulkEnrol(@Param('platformId') platformId: string, @Body() dto: BulkEnrolDto, @CurrentUser() user: PublicUser) {
     // El nombre del curso destino se resuelve del propio registro local (si
@@ -524,33 +548,56 @@ export class AttendanceController {
     return this.enrolment.bulkEnrol(platformId, dto, user, destCourse?.fullname);
   }
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin')
   @Get('platforms/:platformId/conditional-rules/:moodleCourseId')
   async conditionalRules(@Param('platformId') platformId: string, @Param('moodleCourseId', ParseIntPipe) moodleCourseId: number, @CurrentUser() user: PublicUser) {
     return this.enrolment.listConditionalRules(platformId, moodleCourseId, user);
   }
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin')
   @Post('platforms/:platformId/conditional-rules')
   async createConditionalRule(@Param('platformId') platformId: string, @Body() dto: CreateConditionalRuleDto, @CurrentUser() user: PublicUser) {
     return this.enrolment.createConditionalRule(platformId, dto, user);
   }
 
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin')
   @Delete('platforms/:platformId/conditional-rules/:instanceId')
   async deleteConditionalRule(@Param('platformId') platformId: string, @Param('instanceId', ParseIntPipe) instanceId: number, @CurrentUser() user: PublicUser) {
     return this.enrolment.deleteConditionalRule(platformId, instanceId, user);
   }
 
+  // ───────────────────── Accesos de usuarios "attendance_user" ─────────────────────
+  // attendance_admin/admin asignan qué itinerarios puede ver cada cuenta de
+  // rol "attendance_user" — la cuenta en sí se crea desde Configuración →
+  // Usuarios (global, solo "admin"), esto solo reparte itinerarios.
+
+  @Roles('admin', 'attendance_admin')
+  @Get('attendance-users')
+  async listAttendanceUsers() {
+    return this.access.listAttendanceUsers();
+  }
+
+  @Roles('admin', 'attendance_admin')
+  @Get('attendance-users/:userId/itineraries')
+  async getUserItineraryAccess(@Param('userId') userId: string) {
+    return this.access.listUserItineraryAccess(userId);
+  }
+
+  @Roles('admin', 'attendance_admin')
+  @Put('attendance-users/:userId/itineraries')
+  async setUserItineraryAccess(@Param('userId') userId: string, @Body() dto: SetUserItineraryAccessDto) {
+    return this.access.setUserItineraryAccess(userId, dto.itineraryIds);
+  }
+
   // ───────────────────── Config global (admin-only) ─────────────────────
 
-  @Roles('admin')
+  @Roles('admin', 'attendance_admin')
   @Get('defaults')
   async getDefaults() {
     return this.defaults.get();
   }
 
-  @Roles('admin')
+  @Roles('admin', 'attendance_admin')
   @Put('defaults')
   async updateDefaults(@Body() dto: Record<string, any>) {
     return this.defaults.update(dto);
@@ -559,22 +606,29 @@ export class AttendanceController {
   // ───────────────────── Proxy de imágenes de curso ─────────────────────
   // A diferencia del original (SSRF: cualquier URL), solo permite proxyar
   // imágenes cuyo host coincida con el `url` de una Platform configurada.
-  @Roles('admin', 'limited')
+  @Roles('admin', 'attendance_admin', 'attendance_user')
   @Get('image-proxy')
   async proxyImage(@Query('courseId') courseId: string, @CurrentUser() user: PublicUser, @Res() res: Response) {
     const course = await this.access.getPlatformForCourse(courseId);
-    await this.access.assertPlatformAllowed(user, course.platformId);
+    await this.access.assertCourseAllowed(user, course);
     if (!course.imageSourceUrl) throw new NotFoundException('Este curso no tiene imagen.');
 
     const platformHost = new URL(course.platform.url).host;
     const imageHost = new URL(course.imageSourceUrl).host;
-    if (imageHost !== platformHost) {
+    const isPlatformHost = imageHost === platformHost;
+    if (!isPlatformHost && !TRUSTED_IMAGE_HOSTS.includes(imageHost)) {
       throw new ForbiddenException('La imagen no pertenece a la plataforma configurada.');
     }
 
-    const token = course.platform.attendanceToken || course.platform.token;
-    const sep = course.imageSourceUrl.includes('?') ? '&' : '?';
-    const finalUrl = course.imageSourceUrl.includes('token=') ? course.imageSourceUrl : `${course.imageSourceUrl}${sep}token=${token}`;
+    // El token de WS solo tiene sentido (y solo se envía) contra el propio
+    // Moodle de la plataforma — nunca se manda a un host de confianza externo
+    // como media.awakelab.world, que ni lo necesita ni debería recibirlo.
+    let finalUrl = course.imageSourceUrl;
+    if (isPlatformHost) {
+      const token = course.platform.attendanceToken || course.platform.token;
+      const sep = course.imageSourceUrl.includes('?') ? '&' : '?';
+      finalUrl = course.imageSourceUrl.includes('token=') ? course.imageSourceUrl : `${course.imageSourceUrl}${sep}token=${token}`;
+    }
 
     const response = await axios.get(finalUrl, { responseType: 'arraybuffer', timeout: 8000 });
     const contentType = response.headers['content-type'] || '';

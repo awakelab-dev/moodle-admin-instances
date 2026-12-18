@@ -27,6 +27,8 @@ const ROLE_LABELS = {
   admin: 'Superadmin',
   limited: 'Usuario',
   config_viewer: 'Solo Administración (lectura)',
+  attendance_admin: 'Control Asistencia (administración)',
+  attendance_user: 'Control Asistencia (solo itinerarios asignados)',
 };
 
 export default function UsersPage() {
@@ -218,6 +220,8 @@ export default function UsersPage() {
                   <SelectContent>
                     <SelectItem value="limited">Usuario (solo Moodle Insights, plataformas asignadas)</SelectItem>
                     <SelectItem value="config_viewer">Solo Administración (lectura, sin editar)</SelectItem>
+                    <SelectItem value="attendance_admin">Control Asistencia · administración (solo ese módulo)</SelectItem>
+                    <SelectItem value="attendance_user">Control Asistencia · usuario (solo itinerarios asignados)</SelectItem>
                     <SelectItem value="admin">Superadmin (acceso total)</SelectItem>
                   </SelectContent>
                 </Select>
@@ -277,6 +281,11 @@ export default function UsersPage() {
                     {user.platforms.length
                       ? `Ve: ${user.platforms.map((p) => formatPlatformDisplayName(p.name)).join(', ')}`
                       : 'Sin plataformas asignadas todavía — no verá ningún dato en Moodle Insights.'}
+                  </p>
+                )}
+                {user.role === 'attendance_user' && (
+                  <p className="history-note">
+                    Qué itinerarios ve se asigna desde Control Asistencia → Gestión de usuarios (no aquí).
                   </p>
                 )}
               </div>

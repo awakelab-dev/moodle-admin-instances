@@ -51,7 +51,7 @@ export class AttendanceSyncService {
 
   async syncCourse(courseId: string, currentUser: PublicUser) {
     const course = await this.access.getPlatformForCourse(courseId);
-    await this.access.assertPlatformAllowed(currentUser, course.platformId);
+    await this.access.assertCourseAllowed(currentUser, course);
     const platform = course.platform;
     const client = this.access.clientFor(platform);
     const defaults = await this.defaults.get();

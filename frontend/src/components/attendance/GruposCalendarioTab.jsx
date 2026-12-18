@@ -32,7 +32,7 @@ function emptyRule(group) {
   };
 }
 
-export default function GruposCalendarioTab({ course }) {
+export default function GruposCalendarioTab({ course, isWriter = true }) {
   const [groups, setGroups] = useState([]);
   const [rulesByGroupId, setRulesByGroupId] = useState({});
   const [loading, setLoading] = useState(true);
@@ -155,27 +155,27 @@ export default function GruposCalendarioTab({ course }) {
                 <div className="asis-form-grid">
                   <div>
                     <Label>Fecha inicio</Label>
-                    <Input type="date" value={rule.startDate} onChange={(e) => updateField(g.id, 'startDate', e.target.value)} />
+                    <Input type="date" disabled={!isWriter} value={rule.startDate} onChange={(e) => updateField(g.id, 'startDate', e.target.value)} />
                   </div>
                   <div>
                     <Label>Fecha fin</Label>
-                    <Input type="date" value={rule.endDate} onChange={(e) => updateField(g.id, 'endDate', e.target.value)} />
+                    <Input type="date" disabled={!isWriter} value={rule.endDate} onChange={(e) => updateField(g.id, 'endDate', e.target.value)} />
                   </div>
                   <div>
                     <Label>Horario (ej. 09:00 - 14:00)</Label>
-                    <Input value={rule.scheduleTime} onChange={(e) => updateField(g.id, 'scheduleTime', e.target.value)} />
+                    <Input disabled={!isWriter} value={rule.scheduleTime} onChange={(e) => updateField(g.id, 'scheduleTime', e.target.value)} />
                   </div>
                   <div>
                     <Label>Minutos objetivo/día</Label>
-                    <Input type="number" value={rule.minMinutesPerDay} onChange={(e) => updateField(g.id, 'minMinutesPerDay', e.target.value)} />
+                    <Input type="number" disabled={!isWriter} value={rule.minMinutesPerDay} onChange={(e) => updateField(g.id, 'minMinutesPerDay', e.target.value)} />
                   </div>
                   <div>
                     <Label>Umbral de asistencia (%)</Label>
-                    <Input type="number" value={rule.globalAttendancePercent} onChange={(e) => updateField(g.id, 'globalAttendancePercent', e.target.value)} />
+                    <Input type="number" disabled={!isWriter} value={rule.globalAttendancePercent} onChange={(e) => updateField(g.id, 'globalAttendancePercent', e.target.value)} />
                   </div>
                   <div>
                     <Label>Festivos</Label>
-                    <Button type="button" variant="outline" size="sm" onClick={() => handleToggleCalendar(g.id, rule)}>
+                    <Button type="button" variant="outline" size="sm" disabled={!isWriter} onClick={() => handleToggleCalendar(g.id, rule)}>
                       <CalendarDays size={14} /> {rule.holidays.length > 0 ? `${rule.holidays.length} festivo(s) marcado(s)` : 'Configurar festivos'}
                     </Button>
                   </div>
@@ -188,14 +188,16 @@ export default function GruposCalendarioTab({ course }) {
                     onToggle={(dateStr) => toggleHoliday(g.id, dateStr)}
                   />
                 )}
-                <div className="asis-form-actions">
-                  {rule.id && (
-                    <Button type="button" size="sm" variant="destructive" onClick={() => setDeleteTarget(g)}>
-                      <Trash2 size={14} /> Eliminar regla
-                    </Button>
-                  )}
-                  <Button type="button" size="sm" onClick={() => handleSave(g.id)}>Guardar</Button>
-                </div>
+                {isWriter && (
+                  <div className="asis-form-actions">
+                    {rule.id && (
+                      <Button type="button" size="sm" variant="destructive" onClick={() => setDeleteTarget(g)}>
+                        <Trash2 size={14} /> Eliminar regla
+                      </Button>
+                    )}
+                    <Button type="button" size="sm" onClick={() => handleSave(g.id)}>Guardar</Button>
+                  </div>
+                )}
               </div>
             );
           })}

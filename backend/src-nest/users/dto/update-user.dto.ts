@@ -20,8 +20,8 @@ export class UpdateUserDto {
   password?: string;
 
   @IsOptional()
-  @IsIn(['admin', 'limited', 'config_viewer'])
-  role?: 'admin' | 'limited' | 'config_viewer';
+  @IsIn(['admin', 'limited', 'config_viewer', 'attendance_admin', 'attendance_user'])
+  role?: 'admin' | 'limited' | 'config_viewer' | 'attendance_admin' | 'attendance_user';
 
   @IsOptional()
   @IsArray()

@@ -13,7 +13,10 @@ import InscripcionTab from './InscripcionTab';
 import ReglasCondicionalesTab from './ReglasCondicionalesTab';
 import DiagnosticoTab from './DiagnosticoTab';
 
-export default function CursoDetallePage({ course, onBack }) {
+export default function CursoDetallePage({ course, userRole, onBack }) {
+  // attendance_user solo ve/sincroniza (igual que en el backend): Inscripción
+  // y Reglas condicionales son acciones de alta/gestión, no de consulta.
+  const isWriter = userRole === 'admin' || userRole === 'attendance_admin';
   const [groupCount, setGroupCount] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState(null);
@@ -79,23 +82,27 @@ export default function CursoDetallePage({ course, onBack }) {
         <TabsList>
           <TabsTrigger value="grupos">Grupos y calendario</TabsTrigger>
           <TabsTrigger value="informes">Informes</TabsTrigger>
-          <TabsTrigger value="inscripcion">Inscripción</TabsTrigger>
-          <TabsTrigger value="reglas">Reglas condicionales</TabsTrigger>
+          {isWriter && <TabsTrigger value="inscripcion">Inscripción</TabsTrigger>}
+          {isWriter && <TabsTrigger value="reglas">Reglas condicionales</TabsTrigger>}
           <TabsTrigger value="diagnostico">Diagnóstico</TabsTrigger>
         </TabsList>
 
         <TabsContent value="grupos">
-          <GruposCalendarioTab course={course} />
+          <GruposCalendarioTab course={course} isWriter={isWriter} />
         </TabsContent>
         <TabsContent value="informes">
           <ReportesAsistenciaPage initialCourse={course} embedded />
         </TabsContent>
-        <TabsContent value="inscripcion">
-          <InscripcionTab course={course} />
-        </TabsContent>
-        <TabsContent value="reglas">
-          <ReglasCondicionalesTab course={course} />
-        </TabsContent>
+        {isWriter && (
+          <TabsContent value="inscripcion">
+            <InscripcionTab course={course} />
+          </TabsContent>
+        )}
+        {isWriter && (
+          <TabsContent value="reglas">
+            <ReglasCondicionalesTab course={course} />
+          </TabsContent>
+        )}
         <TabsContent value="diagnostico">
           <DiagnosticoTab course={course} />
         </TabsContent>
