@@ -10,11 +10,13 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { UsersModule } from './users/users.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ScormModule } from './scorm/scorm.module';
+import { ScormUsageModule } from './scorm-usage/scorm-usage.module';
 import { SecurityModule } from './security/security.module';
 import { HostingPlansModule } from './hosting-plans/hosting-plans.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { ZoomAttendanceModule } from './zoom-attendance/zoom-attendance.module';
 import { ExternalApiModule } from './external-api/external-api.module';
+import { InfraDbSizeModule } from './infra-db-size/infra-db-size.module';
 import { AuthGuard } from './common/guards/auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { AppController } from './app.controller';
@@ -37,11 +39,13 @@ import { AppController } from './app.controller';
     UsersModule,
     NotificationsModule,
     ScormModule,
+    ScormUsageModule,
     SecurityModule,
     HostingPlansModule,
     AttendanceModule,
     ZoomAttendanceModule,
     ExternalApiModule,
+    InfraDbSizeModule,
   ],
   controllers: [AppController],
   providers: [

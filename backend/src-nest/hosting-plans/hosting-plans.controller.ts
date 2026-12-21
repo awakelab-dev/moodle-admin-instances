@@ -3,6 +3,7 @@ import { HostingPlansService } from './hosting-plans.service';
 import { UpsertHostingPlanDto } from './dto/upsert-hosting-plan.dto';
 import { UpsertIpcRateDto } from './dto/upsert-ipc-rate.dto';
 import { UpsertExtraGbRateDto } from './dto/upsert-extra-gb-rate.dto';
+import { UpsertInfraCostRateDto } from './dto/upsert-infra-cost-rate.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 
 // Catálogo de planes de hosting (BASIC/PROFESSIONAL/EXPERT) con el precio ya
@@ -30,6 +31,13 @@ export class HostingPlansController {
   @Get('extra-gb-rate')
   extraGbRate(@Query('year') year?: string) {
     return this.hostingPlans.getExtraGbRate(year ? Number(year) : undefined);
+  }
+
+  // Coste real de infraestructura por GB (almacenamiento/base de datos),
+  // usado solo en Márgenes — sin año ni IPC, son valores de prueba.
+  @Get('infra-cost-rate')
+  infraCostRate() {
+    return this.hostingPlans.getInfraCostRate();
   }
 
   @Post()
@@ -63,5 +71,12 @@ export class HostingPlansController {
   @Roles('admin')
   upsertExtraGbRate(@Body() dto: UpsertExtraGbRateDto) {
     return this.hostingPlans.upsertExtraGbRate(dto);
+  }
+
+  // Solo hay una fila de referencia de coste de infra en toda la app.
+  @Put('infra-cost-rate')
+  @Roles('admin')
+  upsertInfraCostRate(@Body() dto: UpsertInfraCostRateDto) {
+    return this.hostingPlans.upsertInfraCostRate(dto);
   }
 }

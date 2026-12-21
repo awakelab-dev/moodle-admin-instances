@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { UpsertHostingPlanDto } from './dto/upsert-hosting-plan.dto';
 import { UpsertIpcRateDto } from './dto/upsert-ipc-rate.dto';
 import { UpsertExtraGbRateDto } from './dto/upsert-extra-gb-rate.dto';
+import { UpsertInfraCostRateDto } from './dto/upsert-infra-cost-rate.dto';
 
 export interface HostingPlanWithPricing {
   key: string;
@@ -169,5 +170,27 @@ export class HostingPlansService {
       return this.prisma.hostingExtraGbRate.update({ where: { id: existing.id }, data: dto });
     }
     return this.prisma.hostingExtraGbRate.create({ data: dto });
+  }
+
+  // Coste real de infraestructura por GB (almacenamiento y base de datos) —
+  // usado solo en Márgenes, no afecta a ningún precio cobrado al cliente.
+  async getInfraCostRate() {
+    const rate = await this.prisma.infraCostRate.findFirst();
+    if (!rate) return null;
+    return {
+      storageCostPerGbEur: Number(rate.storageCostPerGbEur),
+      databaseCostPerGbEur: Number(rate.databaseCostPerGbEur),
+      updatedAt: rate.updatedAt,
+    };
+  }
+
+  // Solo hay una fila de referencia — se actualiza la existente, o se crea
+  // si todavía no hay ninguna (entorno nuevo).
+  async upsertInfraCostRate(dto: UpsertInfraCostRateDto) {
+    const existing = await this.prisma.infraCostRate.findFirst();
+    if (existing) {
+      return this.prisma.infraCostRate.update({ where: { id: existing.id }, data: dto });
+    }
+    return this.prisma.infraCostRate.create({ data: dto });
   }
 }

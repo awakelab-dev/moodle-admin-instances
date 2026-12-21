@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getHostingPlans, getHostingExtraGbRate } from '../../api';
+import { getHostingPlans, getHostingExtraGbRate, getInfraCostRate } from '../../api';
 
 // A diferencia de Cuotas de Almacenamiento/Costos por plataforma (un solo mes
 // elegido, un solo año), Márgenes puede comparar un rango que cruce varios
@@ -9,6 +9,10 @@ import { getHostingPlans, getHostingExtraGbRate } from '../../api';
 export function useMarginPricingByYear(storageHistory) {
   const [plansByYear, setPlansByYear] = useState({});
   const [extraRatesByYear, setExtraRatesByYear] = useState({});
+  // A diferencia de plansByYear/extraRatesByYear (precios AL CLIENTE, por
+  // año con IPC), infraCostRate es el coste REAL de infraestructura: una
+  // sola fila sin año ni IPC, igual para todo el histórico.
+  const [infraCostRate, setInfraCostRate] = useState(null);
 
   useEffect(() => {
     const years = Array.from(
@@ -36,10 +40,16 @@ export function useMarginPricingByYear(storageHistory) {
       setExtraRatesByYear(ratesMap);
     });
 
+    getInfraCostRate()
+      .catch(() => null)
+      .then((rate) => {
+        if (isMounted) setInfraCostRate(rate);
+      });
+
     return () => {
       isMounted = false;
     };
   }, [storageHistory]);
 
-  return { plansByYear, extraRatesByYear };
+  return { plansByYear, extraRatesByYear, infraCostRate };
 }

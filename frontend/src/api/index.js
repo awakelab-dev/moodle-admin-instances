@@ -212,6 +212,14 @@ export const deletePlatform = (id) =>
 export const testPlatform = (id) =>
   request(`/platforms/${id}/test`, { method: 'POST' });
 
+// Lee el tamaño real de la BD de esta plataforma desde el reader de Aurora
+// (requiere Platform.auroraDatabaseName configurado) y guarda realDbGb.
+export const syncInfraDbSize = (platformId) =>
+  request(`/infra-db-size/platforms/${platformId}/sync`, { method: 'POST' }).then((result) => {
+    invalidateCache('platforms');
+    return result;
+  });
+
 /* ─── Planes de hosting (BASIC/PROFESSIONAL/EXPERT, con IPC) ─── */
 // `year` es opcional — para previsualizar un año futuro (2027, 2028...) sin
 // esperar a que llegue de verdad; el backend usa el año real si no se pasa.
@@ -226,6 +234,15 @@ export const getHostingExtraGbRate = (year) =>
   cachedRequest(`hosting-extra-gb-rate:${year || ''}`, () =>
     request(buildPath('/hosting-plans/extra-gb-rate', year ? { year } : {}), { cache: 'no-store' }),
   );
+// Coste real de infraestructura por GB (almacenamiento/base de datos), para Márgenes.
+export const getInfraCostRate = () =>
+  cachedRequest('infra-cost-rate', () => request('/hosting-plans/infra-cost-rate', { cache: 'no-store' }));
+
+/* ─── Informe de uso SCORM (Storage) ─── */
+// Primer/último acceso por alumno y curso, ya sincronizado vía "Cursos y
+// Alumnos" — sin endpoint de sincronización propio (ver scorm-usage.service.ts).
+export const getScormUsage = (platformId) =>
+  request(`/scorm-usage/platforms/${platformId}`, { cache: 'no-store' });
 
 /* ─── Planes de hosting (mutaciones, solo superadmin) ─── */
 // Crea un plan de hosting nuevo.
@@ -258,6 +275,12 @@ export const upsertHostingIpcRate = (year, ratePercent) =>
 export const upsertHostingExtraGbRate = (data) =>
   request('/hosting-plans/extra-gb-rate', { method: 'PUT', body: JSON.stringify(data) }).then((result) => {
     invalidateCache('hosting-extra-gb-rate');
+    return result;
+  });
+// Fija el coste real de infraestructura por GB (almacenamiento/base de datos).
+export const upsertInfraCostRate = (data) =>
+  request('/hosting-plans/infra-cost-rate', { method: 'PUT', body: JSON.stringify(data) }).then((result) => {
+    invalidateCache('infra-cost-rate');
     return result;
   });
 

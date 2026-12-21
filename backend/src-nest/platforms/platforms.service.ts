@@ -156,6 +156,10 @@ export class PlatformsService {
       cif: p.cif,
       clientName: p.clientName,
       hostingPlanKey: p.hostingPlanKey,
+      estimatedDbGb: p.estimatedDbGb === null ? null : Number(p.estimatedDbGb),
+      auroraDatabaseName: p.auroraDatabaseName,
+      realDbGb: p.realDbGb === null ? null : Number(p.realDbGb),
+      realDbGbSyncedAt: p.realDbGbSyncedAt,
       isActive: p.isActive,
       hasFinancialConfig: p.monthlyCharge !== null,
       hasNotificationsApiKey: !!p.notificationsApiKeyHash,
@@ -204,6 +208,8 @@ export class PlatformsService {
         cif: dto.cif?.trim() || null,
         clientName: dto.clientName?.trim() || null,
         hostingPlanKey: dto.hostingPlanKey || null,
+        estimatedDbGb: dto.estimatedDbGb ?? null,
+        auroraDatabaseName: dto.auroraDatabaseName?.trim() || null,
       },
     });
     return { message: 'Plataforma agregada.', id: created.id };
@@ -269,6 +275,14 @@ export class PlatformsService {
 
     if (dto.hostingPlanKey !== undefined) {
       data.hostingPlanKey = dto.hostingPlanKey || null;
+    }
+
+    if (dto.estimatedDbGb !== undefined) {
+      data.estimatedDbGb = dto.estimatedDbGb === null ? null : dto.estimatedDbGb;
+    }
+
+    if (dto.auroraDatabaseName !== undefined) {
+      data.auroraDatabaseName = dto.auroraDatabaseName?.trim() || null;
     }
 
     await this.prisma.platform.update({ where: { id: platform.id }, data });

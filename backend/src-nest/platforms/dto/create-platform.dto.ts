@@ -61,4 +61,19 @@ export class CreatePlatformDto {
   @IsNotEmpty()
   @IsString()
   hostingPlanKey: string;
+
+  // GB de base de datos estimados (provisional/de prueba, ver comentario en
+  // Platform.estimatedDbGb) — se usa en Márgenes junto con InfraCostRate
+  // para calcular el coste real de infraestructura.
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  estimatedDbGb?: number;
+
+  // Nombre del esquema MySQL de esta plataforma en el reader de Aurora (ver
+  // Platform.auroraDatabaseName) — habilita el botón "Sincronizar tamaño real
+  // de BD" en Configuración → Plataformas.
+  @IsOptional()
+  @IsString()
+  auroraDatabaseName?: string;
 }

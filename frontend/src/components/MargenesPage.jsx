@@ -52,9 +52,18 @@ export default function MargenesPage({
   const { chartTextColor, chartTooltipBg, chartTooltipText, chartGridColor } =
     getChartThemeColors(lightTheme);
 
-  const { plansByYear, extraRatesByYear } = useMarginPricingByYear(storageHistory);
-  const hostingPlanKeyBySource = useMemo(
-    () => new Map(currentPlatforms.map((platform) => [platform.source, platform.hostingPlanKey])),
+  const { infraCostRate } = useMarginPricingByYear(storageHistory);
+  // GB de base de datos por plataforma, usado junto con infraCostRate para el
+  // coste real: realDbGb (lectura real del reader de Aurora) tiene prioridad
+  // sobre estimatedDbGb (placeholder/provisional) en cuanto existe.
+  const estimatedDbGbBySource = useMemo(
+    () =>
+      new Map(
+        currentPlatforms.map((platform) => [
+          platform.source,
+          platform.realDbGb ?? platform.estimatedDbGb,
+        ])
+      ),
     [currentPlatforms]
   );
 
@@ -171,9 +180,8 @@ export default function MargenesPage({
       .map((platform, index) => {
         const gbBasedPoints = computeGbBasedMarginPoints(
           Array.isArray(platform.points) ? platform.points : [],
-          hostingPlanKeyBySource.get(platform.source),
-          plansByYear,
-          extraRatesByYear
+          estimatedDbGbBySource.get(platform.source),
+          infraCostRate
         );
         const groupedPoints = buildGroupedPlatformFinancialPoints(gbBasedPoints, storageHistoryGroupBy);
         const filteredPoints = groupedPoints.filter((point) => selectedGlobalHistoryKeySet.has(point.key));
@@ -223,9 +231,8 @@ export default function MargenesPage({
     selectedGlobalHistoryKeySet,
     storageHistoryPlatforms,
     storageHistoryGroupBy,
-    hostingPlanKeyBySource,
-    plansByYear,
-    extraRatesByYear,
+    estimatedDbGbBySource,
+    infraCostRate,
   ]);
 
   // "Pendiente" ahora significa "no se pudo calcular margen en el rango

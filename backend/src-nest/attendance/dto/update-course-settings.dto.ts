@@ -28,4 +28,11 @@ export class UpdateCourseSettingsDto {
   @IsArray()
   @IsString({ each: true })
   holidays?: string[];
+
+  // Mueve el curso a otro itinerario sin borrarlo (conserva reglas de grupo
+  // y resultados de asistencia ya sincronizados) — cadena vacía = quitarlo
+  // del itinerario actual, ver AttendanceController.updateCourseSettings.
+  @IsOptional()
+  @IsString()
+  itineraryId?: string;
 }

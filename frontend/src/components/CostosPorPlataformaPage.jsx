@@ -64,6 +64,8 @@ export default function CostosPorPlataformaPage({
     onSelectPlatform
   );
 
+  const currentYear = Number(selectedMonth?.slice(0, 4)) || new Date().getFullYear();
+
   // Años con al menos un mes disponible, para los selectores de exportación
   const availableYears = useMemo(() => {
     const years = new Set(adminMonthOptions.map((month) => Number(month.slice(0, 4))));
@@ -77,8 +79,6 @@ export default function CostosPorPlataformaPage({
     const earliest = availableYears[availableYears.length - 1] ?? currentYear;
     return Array.from(new Set([...availableYears, earliest - 1])).sort((a, b) => b - a);
   }, [availableYears, currentYear]);
-
-  const currentYear = Number(selectedMonth?.slice(0, 4)) || new Date().getFullYear();
 
   const [exportScope, setExportScope] = useState('actual');
   const [exportYear, setExportYear] = useState(currentYear);

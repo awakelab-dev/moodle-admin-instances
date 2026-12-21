@@ -104,6 +104,12 @@ export class DashboardService {
           clientName: p.clientName,
           provider: p.provider,
           hostingPlanKey: p.hostingPlanKey,
+          // GB de base de datos estimados (placeholder/provisional, ver
+          // Platform.estimatedDbGb) — usado solo en Márgenes para el coste
+          // real de infra, junto con InfraCostRate. realDbGb, cuando existe
+          // (lectura real del reader de Aurora), tiene prioridad sobre este.
+          estimatedDbGb: p.estimatedDbGb === null ? null : Number(p.estimatedDbGb),
+          realDbGb: p.realDbGb === null ? null : Number(p.realDbGb),
           totalBytes: financial.totalBytes,
           totalGb: financial.totalGb,
           monthlyCharge: financial.monthlyCharge,

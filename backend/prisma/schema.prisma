@@ -156,6 +156,26 @@ model Platform {
   // logs del plugin o el lastcourseaccess de cada matriculado).
   attendanceReportBuilderId Int? @map("attendance_report_builder_id")
 
+  // GB de base de datos (Aurora) estimados a mano para esta plataforma,
+  // usados en Márgenes SOLO mientras no haya una lectura real (ver
+  // realDbGb/auroraDatabaseName más abajo). Null = sin estimar.
+  estimatedDbGb Decimal? @map("estimated_db_gb") @db.Decimal(10, 2)
+
+  // Nombre del esquema MySQL de esta plataforma en el cluster Aurora de
+  // solo lectura "consultas.cluster-custom-c58gmii6ovnn.eu-west-3.rds.amazonaws.com"
+  // (p. ej. "ibecon_20250422") — ver InfraDbSizeService. Leonardo da de alta
+  // el acceso de lectura base por base; una plataforma nueva no tiene
+  // acceso hasta que él lo añada. Null = no se sabe el esquema o no hay
+  // acceso todavía (se sigue usando estimatedDbGb mientras tanto).
+  auroraDatabaseName String? @map("aurora_database_name")
+  // Tamaño REAL de la base de datos (datos + índices) leído directamente
+  // de information_schema.tables en el reader de Aurora — reemplaza a
+  // estimatedDbGb en Márgenes en cuanto existe. Se sincroniza bajo demanda
+  // (botón en Configuración → Plataformas), nunca automático: la réplica es
+  // pequeña (db.t4g.medium) y solo acepta 20 conexiones simultáneas.
+  realDbGb         Decimal?  @map("real_db_gb") @db.Decimal(10, 2)
+  realDbGbSyncedAt DateTime? @map("real_db_gb_synced_at")
+
   courses     Course[]
   attendanceCourses     AttendanceCourse[]
   attendanceItineraries AttendanceItinerary[]
@@ -279,6 +299,22 @@ model HostingExtraGbRate {
   baseYear     Int     @map("base_year")
 
   @@map("hosting_extra_gb_rate")
+}
+
+// Coste REAL de infraestructura por GB (lo que nos cuesta a nosotros, no lo
+// que le cobramos al cliente) — usado solo en Márgenes de ganancia y
+// pérdida para calcular el coste en vez del precio del plan de hosting
+// (ese precio es una tarifa pactada con el cliente, no refleja el gasto
+// real de AWS). Una sola fila singleton, sin IPC ni año: son valores de
+// PRUEBA/PROVISIONALES hasta que se tenga la cifra real (pendiente de que
+// Antonio/Awakelab la facilite desde la facturación de AWS).
+model InfraCostRate {
+  id                  String   @id @default(uuid())
+  storageCostPerGbEur Decimal  @map("storage_cost_per_gb_eur") @db.Decimal(12, 4)
+  databaseCostPerGbEur Decimal @map("database_cost_per_gb_eur") @db.Decimal(12, 4)
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("infra_cost_rate")
 }
 
 // Patrón de acceso sospechoso (posible cuenta compartida) detectado por el
@@ -564,6 +600,7 @@ model CourseEnrollment {
   @@index([platformId, changedAt])
   @@map("course_enrollments")
 }
+
 
 model PlatformSnapshot {
   id         String   @id @default(uuid())

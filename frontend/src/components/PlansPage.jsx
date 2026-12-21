@@ -16,6 +16,8 @@ import {
   deleteHostingPlan,
   upsertHostingIpcRate,
   upsertHostingExtraGbRate,
+  getInfraCostRate,
+  upsertInfraCostRate,
 } from '../api';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -34,6 +36,19 @@ const SUMMARY_YEARS = [2025, 2026, 2027, 2028];
 
 // Plantilla de formulario vacío para crear/resetear un plan
 const EMPTY_PLAN_FORM = { key: '', name: '', diskGb: '', basePriceEur: '', baseYear: new Date().getFullYear() };
+
+// Precio por GB de infraestructura: 2 decimales redondea 0,023 a "0,02 €",
+// perdiendo justo el dígito que distingue almacenamiento de base de datos —
+// aquí se muestran hasta 4 decimales, sin ceros de más (0.023 -> "0,023 €").
+function formatRatePerGb(value) {
+  if (!Number.isFinite(Number(value))) return '—';
+  return new Intl.NumberFormat('es-CL', {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  }).format(Number(value));
+}
 
 // Componente principal: gestiona planes de hosting, tasas de IPC y precio de uso extra
 export default function PlansPage() {
@@ -54,6 +69,11 @@ export default function PlansPage() {
 
   const [extraGbForm, setExtraGbForm] = useState({ basePriceEur: '', baseYear: new Date().getFullYear() });
 
+  // Coste real de infraestructura (para Márgenes) — valores de prueba hasta
+  // tener la cifra real de AWS.
+  const [infraCostRate, setInfraCostRate] = useState(null);
+  const [infraCostForm, setInfraCostForm] = useState({ storageCostPerGbEur: '', databaseCostPerGbEur: '' });
+
   useEffect(() => {
     load();
   }, []);
@@ -68,10 +88,11 @@ export default function PlansPage() {
   async function load() {
     setLoading(true);
     try {
-      const [plansData, ratesData, extraRate] = await Promise.all([
+      const [plansData, ratesData, extraRate, infraRate] = await Promise.all([
         getHostingPlans(),
         getHostingIpcRates(),
         getHostingExtraGbRate(),
+        getInfraCostRate(),
       ]);
       setPlans(plansData);
       setIpcRates(ratesData);
@@ -80,6 +101,11 @@ export default function PlansPage() {
       setExtraGbForm({
         basePriceEur: extraRate ? String(extraRate.basePriceEur) : '',
         baseYear: extraRate ? extraRate.baseYear : new Date().getFullYear(),
+      });
+      setInfraCostRate(infraRate);
+      setInfraCostForm({
+        storageCostPerGbEur: infraRate ? String(infraRate.storageCostPerGbEur) : '',
+        databaseCostPerGbEur: infraRate ? String(infraRate.databaseCostPerGbEur) : '',
       });
 
       // Pide los planes ya calculados con IPC para cada año de referencia
@@ -185,6 +211,21 @@ export default function PlansPage() {
         baseYear: Number(extraGbForm.baseYear),
       });
       flash('Precio de uso extra actualizado.');
+      await load();
+    } catch (err) {
+      flash(err.message, 'error');
+    }
+  }
+
+  // Actualiza el coste real de infraestructura usado en Márgenes
+  async function handleInfraCostSubmit(e) {
+    e.preventDefault();
+    try {
+      await upsertInfraCostRate({
+        storageCostPerGbEur: Number(infraCostForm.storageCostPerGbEur),
+        databaseCostPerGbEur: Number(infraCostForm.databaseCostPerGbEur),
+      });
+      flash('Coste de infraestructura actualizado.');
       await load();
     } catch (err) {
       flash(err.message, 'error');
@@ -416,6 +457,65 @@ export default function PlansPage() {
           {extraGbRate && (
             <span className="history-note">
               Con IPC {extraGbRate.currentYear}: {formatCurrencyPrecise(extraGbRate.priceWithIpc, 'EUR')}/GB
+            </span>
+          )}
+        </form>
+      </Card>
+
+      {/* Coste real de infraestructura (lo que nos cuesta, no lo que se cobra) — solo para Márgenes */}
+      <Card className="p-4 pt-4">
+        <div className="panel-header panel-header-compact">
+          <div>
+            <p className="eyebrow">Márgenes</p>
+            <h3 className="card-title">Coste real de infraestructura</h3>
+            <p className="panel-description">
+              Lo que nos cuesta de verdad tener cada plataforma (no lo que se le cobra al
+              cliente) — se usa solo en Márgenes de ganancia y pérdida para calcular el coste
+              real. <strong>Valores de prueba/provisionales</strong> mientras no se tenga la
+              cifra real de facturación de AWS: el GB de almacenamiento ya viene de la
+              sincronización real con Moodle, pero el GB de base de datos (Aurora) hoy es un
+              valor estimado a mano por plataforma (Configuración → Plataformas), porque Moodle
+              Web Services no puede reportar el tamaño de su propia base de datos.
+            </p>
+          </div>
+        </div>
+        <form onSubmit={handleInfraCostSubmit} className="flex flex-wrap items-end gap-2.5">
+          <div className="grid gap-1.5">
+            <Label>Coste por GB de almacenamiento (€/GB/mes)</Label>
+            <Input
+              type="number"
+              min="0"
+              step="0.0001"
+              style={{ width: '12rem' }}
+              value={infraCostForm.storageCostPerGbEur}
+              onChange={(e) =>
+                setInfraCostForm({ ...infraCostForm, storageCostPerGbEur: e.target.value })
+              }
+              required
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label>Coste por GB de base de datos (€/GB/mes)</Label>
+            <Input
+              type="number"
+              min="0"
+              step="0.0001"
+              style={{ width: '12rem' }}
+              value={infraCostForm.databaseCostPerGbEur}
+              onChange={(e) =>
+                setInfraCostForm({ ...infraCostForm, databaseCostPerGbEur: e.target.value })
+              }
+              required
+            />
+          </div>
+          <Button type="submit">Guardar</Button>
+          {infraCostRate && (
+            <span className="history-note">
+              {/* formatCurrencyPrecise redondea a 2 decimales (0,023 -> "0,02 €"),
+                  demasiado poco para un precio por GB — aquí se necesitan hasta 4. */}
+              Actual: {formatRatePerGb(infraCostRate.storageCostPerGbEur)}/GB almacenamiento
+              {' · '}
+              {formatRatePerGb(infraCostRate.databaseCostPerGbEur)}/GB base de datos
             </span>
           )}
         </form>

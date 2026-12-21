@@ -322,43 +322,58 @@ export function getGlobalHistoryDescription(groupBy) {
 // Ya no dice "anclado al histórico global": Márgenes tiene ahora su propio
 // selector de rango/agrupación independiente del de Histórico global de
 // consumos (antes de dividir Administración en 4 páginas, compartían estado).
-// Tampoco dice ya "costo global de USD 1 por GB": el ingreso sigue siendo el
-// monto mensual cobrado configurado a mano, pero el costo ahora sale del plan
-// de hosting contratado + IPC del año de cada mes (mismo cálculo que Cuotas
-// de Almacenamiento/Costos por plataforma), no de una tarifa fija por GB.
 export function getGlobalMarginDescription(groupBy) {
+  // Desde que el coste pasó de ser el precio del plan (lo que se cobra al
+  // cliente) a ser el coste real de infra (GB de almacenamiento + GB de
+  // base de datos × su coste/GB, ver computeInfraCost), estas tres frases
+  // reflejan ese cambio — el GB de base de datos hoy es un valor de
+  // prueba/provisional (ver Platform.estimatedDbGb).
+  const suffix =
+    'ingreso configurado menos el coste real de infraestructura de cada mes (GB de almacenamiento + GB de base de datos, estos últimos aún con valores de prueba).';
+
   if (groupBy === 'quarter') {
-    return 'Comparativa del margen acumulado por empresa para los trimestres seleccionados: ingreso configurado menos el gasto de hosting (plan contratado + IPC) de cada mes.';
+    return `Comparativa del margen acumulado por empresa para los trimestres seleccionados: ${suffix}`;
   }
 
   if (groupBy === 'year') {
-    return 'Comparativa del margen acumulado por empresa para los años seleccionados: ingreso configurado menos el gasto de hosting (plan contratado + IPC) de cada mes.';
+    return `Comparativa del margen acumulado por empresa para los años seleccionados: ${suffix}`;
   }
 
-  return 'Comparativa del margen por empresa para los meses seleccionados: ingreso configurado menos el gasto de hosting (plan contratado + IPC) de cada mes.';
+  return `Comparativa del margen por empresa para los meses seleccionados: ${suffix}`;
+}
+
+// Coste REAL de infraestructura de un mes: GB de almacenamiento × coste/GB +
+// GB de base de datos × coste/GB — a diferencia de computeSpendForGb (que da
+// el precio del PLAN, lo que se le cobra al cliente), esto es lo que le
+// cuesta de verdad a Awakelab. `dbGb` hoy es un valor de prueba/manual (ver
+// Platform.estimatedDbGb): no hay forma de leer el tamaño real de la base de
+// datos Aurora desde Moodle Web Services (ver nota en schema.prisma).
+export function computeInfraCost(totalGb, dbGb, infraCostRate) {
+  if (!infraCostRate) return null;
+  const storageCost = Number(totalGb || 0) * Number(infraCostRate.storageCostPerGbEur || 0);
+  const databaseCost = Number(dbGb || 0) * Number(infraCostRate.databaseCostPerGbEur || 0);
+  return Math.round((storageCost + databaseCost) * 100) / 100;
 }
 
 // Convierte los puntos CRUDOS de histórico de una plataforma (month, totalGb,
 // income — el income sigue viniendo del backend, basado en el monto mensual
 // cobrado configurado a mano) en puntos con costo/margen recalculados con el
-// plan de hosting contratado + IPC del año de cada mes, en vez del viejo
-// costo fijo de USD 1/GB. `plansByYear`/`extraRatesByYear` son mapas
-// {"2026": [...]}/{"2026": {...}} ya resueltos (ver useMarginPricingByYear).
-// El precio del plan de hosting SIEMPRE está en EUR (misma tabla del
-// cliente); el ingreso configurado puede estar en cualquier moneda — si no
-// es EUR, no se puede restar sin convertir, así que se trata igual que si no
-// hubiera ingreso configurado (pendiente), en vez de mezclar monedas.
-export function computeGbBasedMarginPoints(rawPoints, hostingPlanKey, plansByYear, extraRatesByYear) {
+// COSTE REAL de infraestructura (GB de almacenamiento + GB de base de datos,
+// ver computeInfraCost), no con el precio del plan de hosting: el plan es lo
+// que se le cobra al cliente, no lo que cuesta de verdad tener la
+// plataforma, así que no sirve para calcular margen real. `infraCostRate` es
+// la fila única de InfraCostRate (ver useMarginPricingByYear); `dbGb` es el
+// GB de base de datos estimado de esta plataforma (Platform.estimatedDbGb).
+// El coste de infra SIEMPRE está en EUR; el ingreso configurado puede estar
+// en cualquier moneda — si no es EUR, no se puede restar sin convertir, así
+// que se trata igual que si no hubiera ingreso configurado (pendiente), en
+// vez de mezclar monedas.
+export function computeGbBasedMarginPoints(rawPoints, dbGb, infraCostRate) {
   return (rawPoints || []).map((point) => {
-    const year = String(point.month || '').slice(0, 4);
-    const plansForYear = plansByYear[year] || [];
-    const plan = hostingPlanKey ? plansForYear.find((hp) => hp.key === hostingPlanKey) || null : null;
-    const extraGbRate = extraRatesByYear[year] || null;
-    const spend = plan ? computeSpendForGb(Number(point.totalGb || 0), plan, extraGbRate) : null;
+    const cost = computeInfraCost(Number(point.totalGb || 0), dbGb, infraCostRate);
     const incomeCurrency = point.currency || null;
     const rawIncome = point.income === null || point.income === undefined ? null : Number(point.income);
     const income = incomeCurrency === 'EUR' ? rawIncome : null;
-    const cost = spend ? spend.withIpc : null;
     const hasFinancialConfig = income !== null && cost !== null;
     return {
       ...point,

@@ -221,7 +221,12 @@ export class AttendanceController {
   @Put('courses/:id/settings')
   @Roles('admin', 'attendance_admin')
   async updateCourseSettings(@Param('id') id: string, @Body() dto: UpdateCourseSettingsDto) {
-    return this.prisma.attendanceCourse.update({ where: { id }, data: dto });
+    const { itineraryId, ...rest } = dto;
+    const data: any = { ...rest };
+    // itineraryId es el único campo de este DTO que admite cadena vacía como
+    // "quitarlo del itinerario actual" en vez de "no tocar este campo".
+    if (itineraryId !== undefined) data.itineraryId = itineraryId || null;
+    return this.prisma.attendanceCourse.update({ where: { id }, data });
   }
 
   // Reordena cursos manualmente asignando sortOrder según la posición en el array recibido

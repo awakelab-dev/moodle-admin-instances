@@ -10,6 +10,7 @@ import {
   getSyncStatus,
   invalidateCache,
   getHostingPlans,
+  syncInfraDbSize,
 } from '../api';
 import { downloadXlsx } from '@/lib/excel';
 import { Card } from '@/components/ui/card';
@@ -32,6 +33,8 @@ const EMPTY_FORM = {
   cif: '',
   clientName: '',
   hostingPlanKey: '',
+  estimatedDbGb: '',
+  auroraDatabaseName: '',
 };
 
 // Valor especial del Select de plan para "sin plan asignado" — igual razón
@@ -153,6 +156,8 @@ export default function ConfigPage() {
   const [syncStartedAt, setSyncStartedAt] = useState({});
   const [syncProgress, setSyncProgress] = useState({});
   const [cancelingSync, setCancelingSync] = useState(false);
+  const [dbSizeSyncing, setDbSizeSyncing] = useState(false);
+  const [dbSizeMsg, setDbSizeMsg] = useState(null);
   const [nowMs, setNowMs] = useState(Date.now());
   const platformsRef = useRef([]);
   const trackedSyncIdsRef = useRef(new Set());
@@ -306,6 +311,7 @@ export default function ConfigPage() {
     setForm(EMPTY_FORM);
     setEditingId(null);
     setShowForm(true);
+    setDbSizeMsg(null);
   }
 
   // Precarga el formulario con los datos de la plataforma, dejando los tokens
@@ -320,15 +326,43 @@ export default function ConfigPage() {
       cif: p.cif || '',
       clientName: p.clientName || '',
       hostingPlanKey: p.hostingPlanKey || '',
+      estimatedDbGb: p.estimatedDbGb === null || p.estimatedDbGb === undefined ? '' : String(p.estimatedDbGb),
+      auroraDatabaseName: p.auroraDatabaseName || '',
     });
     setEditingId(p.id);
     setShowForm(true);
+    setDbSizeMsg(null);
   }
 
   function closeForm() {
     setShowForm(false);
     setForm(EMPTY_FORM);
     setEditingId(null);
+  }
+
+  // Lee el tamaño real de la BD de la plataforma en edición desde el reader
+  // de Aurora (ver InfraDbSizeService) — solo disponible mientras se edita
+  // una plataforma ya existente (necesita su id).
+  async function handleSyncDbSize() {
+    if (!editingId) return;
+    setDbSizeSyncing(true);
+    setDbSizeMsg(null);
+    try {
+      const result = await syncInfraDbSize(editingId);
+      // Además del aviso global (flash), se muestra un mensaje justo junto al
+      // botón: con 47 plataformas en la lista, el formulario de edición se
+      // abre a mitad de la página y el aviso de arriba del todo queda fuera
+      // de la vista — este sí es visible sin hacer scroll.
+      setDbSizeMsg({ text: `Tamaño real de BD actualizado: ${result.gb} GB.`, type: 'success' });
+      flash(`Tamaño real de BD actualizado: ${result.gb} GB.`);
+      await load();
+    } catch (err) {
+      const text = err.message || 'No se pudo leer el tamaño real de la BD.';
+      setDbSizeMsg({ text, type: 'error' });
+      flash(text, 'error');
+    } finally {
+      setDbSizeSyncing(false);
+    }
   }
 
   // Alta o edición de plataforma; en edición solo envía los tokens si se rellenaron
@@ -344,6 +378,8 @@ export default function ConfigPage() {
           cif: form.cif.trim(),
           clientName: form.clientName.trim(),
           hostingPlanKey: form.hostingPlanKey || null,
+          estimatedDbGb: form.estimatedDbGb === '' ? null : Number(form.estimatedDbGb),
+          auroraDatabaseName: form.auroraDatabaseName.trim(),
         };
 
         if (form.token) payload.token = form.token;
@@ -605,6 +641,67 @@ export default function ConfigPage() {
                 </SelectContent>
               </Select>
             </div>
+            <div className="grid gap-1.5">
+              <Label>
+                GB de base de datos (estimado) <span className="form-hint">(provisional, para Márgenes)</span>
+              </Label>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Ej: 5"
+                value={form.estimatedDbGb}
+                onChange={(e) => setForm({ ...form, estimatedDbGb: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5 col-span-2 max-[720px]:col-span-1 min-w-0">
+              <Label className="block break-words whitespace-normal">
+                Base de datos Aurora{' '}
+                <span className="form-hint break-words whitespace-normal">
+                  (nombre de esquema, p. ej. "ibecon_20250422")
+                </span>
+              </Label>
+              <Input
+                type="text"
+                placeholder="Ej: ibecon_20250422"
+                value={form.auroraDatabaseName}
+                onChange={(e) => setForm({ ...form, auroraDatabaseName: e.target.value })}
+              />
+              {editingId !== null && (() => {
+                const editingPlatform = platforms.find((p) => p.id === editingId);
+                return (
+                  <div className="grid gap-1.5 min-w-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="block w-full h-auto whitespace-normal break-words text-center py-2"
+                      disabled={!form.auroraDatabaseName.trim() || dbSizeSyncing}
+                      onClick={handleSyncDbSize}
+                    >
+                      {dbSizeSyncing ? 'Sincronizando…' : 'Sincronizar tamaño real de BD'}
+                    </Button>
+                    {dbSizeMsg && (
+                      <p
+                        className={`text-sm whitespace-normal min-w-0 [overflow-wrap:anywhere] ${
+                          dbSizeMsg.type === 'error' ? 'text-destructive' : 'text-foreground'
+                        }`}
+                      >
+                        {dbSizeMsg.text}
+                      </p>
+                    )}
+                    {editingPlatform?.realDbGb != null && (
+                      <span className="form-hint break-words whitespace-normal">
+                        Último valor real: {editingPlatform.realDbGb} GB
+                        {editingPlatform.realDbGbSyncedAt
+                          ? ` (${new Date(editingPlatform.realDbGbSyncedAt).toLocaleString('es-ES')})`
+                          : ''}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
           </div>
           <div className="flex flex-wrap justify-end gap-2.5">
             <Button type="submit">
@@ -634,9 +731,6 @@ export default function ConfigPage() {
           <p className="panel-description">
             Administra las conexiones, valida credenciales y mantén centralizada la
             configuración técnica y financiera de cada entorno Moodle.
-          </p>
-          <p className="history-note">
-            Costo global aplicado automáticamente: <strong>USD 1 por GB</strong>.
           </p>
         </div>
         <div className="flex gap-2.5">

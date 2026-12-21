@@ -15,6 +15,7 @@ import {
   deleteAttendanceItinerary,
   getAttendanceCourses,
   registerAttendanceCourse,
+  updateAttendanceCourseSettings,
   reorderAttendanceCourses,
   deleteAttendanceCourse,
   syncAttendanceCourse,
@@ -33,6 +34,8 @@ import ConfirmDialog from '../ConfirmDialog';
 
 const EMPTY_ITINERARY_FORM = { name: '', platformId: '', entityName: '', cif: '' };
 const EMPTY_COURSE_FORM = { platformId: '', moodleCourseId: '', entityName: '', cif: '' };
+// Radix Select no admite value="" en un SelectItem — valor especial para "sin itinerario"
+const NO_ITINERARY = '__none__';
 
 // Carga la imagen del curso vía blob autenticado (ver getAttendanceImageProxyUrlBlob) y libera el objectURL al desmontar
 function CourseImage({ courseId, alt }) {
@@ -228,6 +231,20 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
       flash(err.message, 'error');
     } finally {
       setSyncingId(null);
+    }
+  }
+
+  // Mueve un curso a otro itinerario (o lo deja sin itinerario) sin borrarlo
+  // — conserva sus reglas de grupo y resultados de asistencia ya sincronizados.
+  async function handleMoveToItinerary(course, newItineraryId) {
+    try {
+      await updateAttendanceCourseSettings(course.id, {
+        itineraryId: newItineraryId === NO_ITINERARY ? '' : newItineraryId,
+      });
+      flash('Curso movido de itinerario.');
+      loadCourses(selectedItineraryId);
+    } catch (err) {
+      flash(err.message, 'error');
     }
   }
 
@@ -461,6 +478,30 @@ export default function ItinerariosCursosPage({ userRole, onOpenCourse }) {
                 </>
               )}
             </div>
+            {/* Mover a otro itinerario de la misma plataforma, sin borrar el curso
+                (conserva reglas de grupo y resultados ya sincronizados). */}
+            {isAdmin && (
+              <div className="asis-course-actions" onClick={(e) => e.stopPropagation()}>
+                <Select
+                  value={course.itineraryId || NO_ITINERARY}
+                  onValueChange={(value) => handleMoveToItinerary(course, value)}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Mover a itinerario…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_ITINERARY}>Sin itinerario</SelectItem>
+                    {itineraries
+                      .filter((it) => it.platformId === course.platformId)
+                      .map((it) => (
+                        <SelectItem key={it.id} value={it.id}>
+                          {it.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </Card>
         ))}
         {courses.length === 0 && <p className="empty">No hay cursos registrados{selectedItineraryId ? ' en este itinerario' : ''}.</p>}
