@@ -46,12 +46,12 @@ export class ExternalApiController {
     return this.api.enrollments(req.apiClient, code, query);
   }
 
-  /** Aún no implementado: responde "not yet available" para no romper el contrato publicado. */
+  /** Finalización de cada actividad del curso, por alumno. */
   @Get('platforms/:code/activity-completions')
   @UseGuards(ApiClientGuard)
   @ApiScopeRequired('activity-completions')
   activityCompletions(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
-    return this.api.notYetAvailable(req.apiClient, code, query);
+    return this.api.activityCompletions(req.apiClient, code, query);
   }
 
   /** Actividad diaria agregada por usuario/curso. */

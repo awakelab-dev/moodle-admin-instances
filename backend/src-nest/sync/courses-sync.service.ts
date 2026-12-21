@@ -50,10 +50,11 @@ export class CoursesSyncService {
     let done = 0;
 
     const enrollmentRows: any[] = [];
+    const activityCompletionRows: any[] = [];
 
     await this.runInBatches(courseIds, COURSE_CONCURRENCY, async (courseId) => {
       try {
-        await this.syncOneCourse(client, platform.id, courseId, enrollmentRows);
+        await this.syncOneCourse(client, platform.id, courseId, enrollmentRows, activityCompletionRows);
       } catch (err: any) {
         console.warn(`  ⚠ [courses-sync] Error curso ${courseId}: ${err.message}`);
       } finally {
@@ -91,6 +92,27 @@ export class CoursesSyncService {
       await this.prisma.courseEnrollment.createMany({ data: chunk, skipDuplicates: true });
     }
 
+    // Mismo patrón de snapshot completo que enrollmentRows, para la API para
+    // sistemas (/api/v1/platforms/{code}/activity-completions).
+    const previousActivity = new Map(
+      (
+        await this.prisma.activityCompletion.findMany({
+          where: { platformId: platform.id },
+          select: { courseId: true, userId: true, activityId: true, rowHash: true, changedAt: true },
+        })
+      ).map((a) => [`${a.courseId}:${a.userId}:${a.activityId}`, a]),
+    );
+    for (const row of activityCompletionRows) {
+      const { platformId: _p, ...published } = row;
+      row.rowHash = rowHash(published);
+      row.changedAt = nextChangedAt(previousActivity.get(`${row.courseId}:${row.userId}:${row.activityId}`), row.rowHash, now);
+    }
+    await this.prisma.activityCompletion.deleteMany({ where: { platformId: platform.id } });
+    for (let i = 0; i < activityCompletionRows.length; i += DB_CHUNK) {
+      const chunk = activityCompletionRows.slice(i, i + DB_CHUNK);
+      await this.prisma.activityCompletion.createMany({ data: chunk, skipDuplicates: true });
+    }
+
     await this.prisma.platform.update({ where: { id: platform.id }, data: { coursesLastSyncedAt: new Date() } });
 
     return { courses: courseIds.length, enrollments: enrollmentRows.length };
@@ -119,6 +141,7 @@ export class CoursesSyncService {
     platformId: string,
     courseId: number,
     enrollmentRows: any[],
+    activityCompletionRows: any[],
   ) {
     const [usersRaw, activeUsersRaw] = await Promise.all([
       client.getEnrolledUsers(courseId),
@@ -171,22 +194,67 @@ export class CoursesSyncService {
       // gradereport_user_get_grade_items no disponible en esta plataforma.
     }
 
+    // cmid -> modname (quiz, assign, forum...), para anotar activityType en
+    // activity-completions; core_completion_get_activities_completion_status
+    // no lo trae, solo el cmid.
+    const cmidToModname = new Map<number, string>();
+    try {
+      const contents = await client.getCourseContents(courseId);
+      for (const section of Array.isArray(contents) ? contents : []) {
+        for (const mod of Array.isArray(section?.modules) ? section.modules : []) {
+          if (mod?.id) cmidToModname.set(mod.id, String(mod.modname || ''));
+        }
+      }
+    } catch {
+      // core_course_get_contents no disponible; activityType quedará vacío.
+    }
+
     const completionByUserId = new Map<number, { completed: number; total: number }>();
+    const courseCompletedAtByUserId = new Map<number, number | null>();
     let completionAvailable = true;
     try {
       await client.getActivitiesCompletionStatus(courseId, usersRaw[0].id);
     } catch {
       completionAvailable = false;
     }
-    if (completionAvailable) {
+    let courseCompletionAvailable = true;
+    try {
+      await client.getCourseCompletionStatus(courseId, usersRaw[0].id);
+    } catch {
+      courseCompletionAvailable = false;
+    }
+    if (completionAvailable || courseCompletionAvailable) {
       await mapWithConcurrency(usersRaw, COMPLETION_CONCURRENCY, async (u: any) => {
-        try {
-          const raw = await client.getActivitiesCompletionStatus(courseId, u.id);
-          const statuses = Array.isArray(raw?.statuses) ? raw.statuses : [];
-          const completed = statuses.filter((s: any) => s.state === 1 || s.state === 2).length;
-          completionByUserId.set(u.id, { completed, total: statuses.length });
-        } catch {
-          // sin dato para este alumno en particular
+        if (completionAvailable) {
+          try {
+            const raw = await client.getActivitiesCompletionStatus(courseId, u.id);
+            const statuses = Array.isArray(raw?.statuses) ? raw.statuses : [];
+            const completed = statuses.filter((s: any) => s.state === 1 || s.state === 2).length;
+            completionByUserId.set(u.id, { completed, total: statuses.length });
+            for (const s of statuses) {
+              if (!s?.cmid) continue;
+              activityCompletionRows.push({
+                platformId,
+                courseId,
+                userId: u.id,
+                activityId: s.cmid,
+                activityType: cmidToModname.get(s.cmid) || '',
+                isCompleted: s.state === 1 || s.state === 2,
+                completedAt: s.timecompleted || null,
+              });
+            }
+          } catch {
+            // sin dato para este alumno en particular
+          }
+        }
+        if (courseCompletionAvailable) {
+          try {
+            const raw = await client.getCourseCompletionStatus(courseId, u.id);
+            const status = raw?.completionstatus;
+            courseCompletedAtByUserId.set(u.id, status?.completed ? status?.timecompleted || null : null);
+          } catch {
+            // sin dato para este alumno en particular (p. ej. no matriculado del todo)
+          }
         }
       });
     }
@@ -246,6 +314,7 @@ export class CoursesSyncService {
         coursePercentage: coursePercentageByUserId.get(u.id) ?? null,
         courseScoreOutOf10: courseScoreByUserId.get(u.id) ?? null,
         gradeItems: gradeItemsByUserId.get(u.id) ?? [],
+        courseCompletedAt: courseCompletedAtByUserId.get(u.id) ?? null,
       });
     }
   }

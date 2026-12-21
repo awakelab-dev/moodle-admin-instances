@@ -237,7 +237,7 @@ export class ExternalApiService {
         // suspendidas: se da como activa y `isActiveKnown` lo avisa.
         isActive: e.activeEnrollment ?? true,
         isActiveKnown: e.activeEnrollment !== null,
-        courseCompletedAt: null, // Fase B: Insights aún no guarda la finalización del curso.
+        courseCompletedAt: isoFromUnix(e.courseCompletedAt),
         changedAt: e.changedAt.toISOString(),
         firstname: anon ? anon.firstName(e.firstname) : e.firstname,
         lastname: anon ? anon.lastName(e.lastname) : e.lastname,
@@ -264,11 +264,37 @@ export class ExternalApiService {
     });
   }
 
-  /** Fase B (aún sin datos en Insights): página vacía para que el cliente no falle. */
+  /** Página vacía para que el cliente no falle (ya no se usa para activity-completions, queda por si hace falta otro stub). */
   async notYetAvailable(client: ApiClient, code: string, query: PageQuery) {
     await this.platform(client, code);
     parseQuery(query);
     return { data: [], nextCursor: null };
+  }
+
+  /** Página de finalización de cada actividad, por alumno y curso (core_completion_get_activities_completion_status). */
+  async activityCompletions(client: ApiClient, code: string, query: PageQuery) {
+    const platform = await this.platform(client, code);
+    const q = parseQuery(query);
+    const rows = await this.prisma.activityCompletion.findMany({
+      where: {
+        platformId: platform.id,
+        ...(q.courseId !== null ? { courseId: q.courseId } : {}),
+        ...(q.changedSince ? { changedAt: { gt: q.changedSince } } : {}),
+        ...(q.afterId ? { id: { gt: q.afterId } } : {}),
+      },
+      orderBy: { id: 'asc' },
+      take: q.limit + 1,
+    });
+    return toPage(rows, q.limit, (a) => ({
+      platform: platform.code,
+      courseId: a.courseId,
+      userId: a.userId,
+      activityId: a.activityId,
+      activityType: a.activityType,
+      isCompleted: a.isCompleted,
+      completedAt: isoFromUnix(a.completedAt),
+      changedAt: a.changedAt.toISOString(),
+    }));
   }
 
   /** Página de sesiones de Zoom (ocurrencias de reuniones) de la plataforma. */

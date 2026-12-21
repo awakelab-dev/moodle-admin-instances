@@ -182,6 +182,7 @@ model Platform {
   users       MoodleUser[]
   snapshots   PlatformSnapshot[]
   enrollments CourseEnrollment[]
+  activityCompletions ActivityCompletion[]
   userAccess  UserPlatformAccess[]
   notificationRules NotificationRule[]
   notificationDeliveryLogs NotificationDeliveryLog[]
@@ -586,6 +587,9 @@ model CourseEnrollment {
   coursePercentage      String?       @map("course_percentage")
   courseScoreOutOf10    String?       @map("course_score_out_of_10")
   gradeItems            Json?         @map("grade_items")
+  // Segundos Unix de core_completion_get_course_completion_status
+  // (null = no completado o finalización no habilitada en el curso).
+  courseCompletedAt     Int?          @map("course_completed_at")
 
   // Igual que en Course: changedAt solo avanza si cambia la huella de la
   // fila (la sync de Cursos y Alumnos borra y recrea el snapshot entero).
@@ -599,6 +603,37 @@ model CourseEnrollment {
   @@index([platformId, userId])
   @@index([platformId, changedAt])
   @@map("course_enrollments")
+}
+
+// Finalización de cada actividad del curso, por alumno — rellena el
+// endpoint /api/v1/platforms/{code}/activity-completions (antes un stub
+// vacío), vía core_completion_get_activities_completion_status. Igual que
+// CourseEnrollment: snapshot completo que la sync de Cursos y Alumnos borra
+// y recrea entero cada vez.
+model ActivityCompletion {
+  id         String   @id @default(uuid())
+  platformId String   @map("platform_id")
+  platform   Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+
+  courseId Int @map("course_id")
+  userId   Int @map("user_id")
+  // cmid de Moodle (course module id) de la actividad.
+  activityId Int @map("activity_id")
+  // mod_name de Moodle (quiz, assign, forum...) — '' si no se pudo resolver
+  // (core_course_get_contents no disponible en esta plataforma).
+  activityType String  @default("") @map("activity_type")
+  isCompleted  Boolean @default(false) @map("is_completed")
+  // Segundos Unix de Moodle (timecompleted); null si no está completada.
+  completedAt  Int?    @map("completed_at")
+
+  rowHash   String?  @map("row_hash")
+  changedAt DateTime @default(now()) @map("changed_at")
+  syncedAt  DateTime @default(now()) @map("synced_at")
+
+  @@unique([platformId, courseId, userId, activityId], name: "platform_course_user_activity_unique")
+  @@index([platformId, courseId])
+  @@index([platformId, changedAt])
+  @@map("activity_completions")
 }
 
 

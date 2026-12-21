@@ -94,7 +94,8 @@ export const OPENAPI_DOCUMENT = {
     '/platforms/{code}/activity-completions': platformRoute(
       'Finalización de cada actividad',
       'ActivityCompletion',
-      'Fase B: todavía siempre vacía.',
+      'Vía core_completion_get_activities_completion_status; activityType viene de core_course_get_contents y puede ' +
+        'quedar vacío si esa función no está disponible en la plataforma.',
     ),
     '/platforms/{code}/daily-activity': {
       get: {
@@ -225,7 +226,10 @@ export const OPENAPI_DOCUMENT = {
           userIdnumber: personal('identifier', strN),
           isActive: bool,
           isActiveKnown: { ...bool, description: 'false = la plataforma no distingue activas de suspendidas.' },
-          courseCompletedAt: { ...instantN, description: 'Fase B: todavía siempre null.' },
+          courseCompletedAt: {
+            ...instantN,
+            description: 'Vía core_completion_get_course_completion_status; null si no completado o si la plataforma no tiene habilitada la finalización de curso.',
+          },
           changedAt: instant,
           firstname: personal('identifier', str),
           lastname: personal('identifier', str),

@@ -24,7 +24,7 @@ Contrato completo en `GET /api/v1/openapi.json` (`backend/src-nest/external-api/
 | `GET /platforms/{code}/attendance-itineraries` | Itinerarios de Control Asistencia | `changedSince` |
 | `GET /platforms/{code}/attendance-courses` | Cursos de Control Asistencia con su configuración y sus reglas por grupo | `changedSince` |
 | `GET /platforms/{code}/attendance-results` | Resultado de Control Asistencia por alumno y curso (minutos totales, grupo) | `changedSince` |
-| `GET /platforms/{code}/activity-completions` | Fase B: de momento siempre vacía | — |
+| `GET /platforms/{code}/activity-completions` | Finalización de cada actividad del curso, por alumno (quiz, assign, forum...) | `changedSince` |
 
 Páginas `{ data, nextCursor }` (`limit` 1–500, 100 por defecto; seguir `cursor` hasta `nextCursor = null`). Todas
 admiten `courseId`.
@@ -32,6 +32,13 @@ admiten `courseId`.
 **`changedSince`:** la sincronización nocturna reescribe cursos y matrículas enteros, pero su `changedAt` solo avanza
 cuando cambia algo de lo que publica la fila (se guarda una huella, `row_hash`). Una matrícula que desaparece de Moodle
 no se anuncia: se nota al leer todo otra vez (reconciliación).
+
+**Finalización (`activity-completions` y `courseCompletedAt` de `enrollments`):** vía
+`core_completion_get_activities_completion_status` (por actividad) y
+`core_completion_get_course_completion_status` (curso entero), con `activityType` (quiz, assign,
+forum...) resuelto cruzando con `core_course_get_contents`. Si la plataforma no tiene habilitada
+la finalización de curso/actividad, o esas funciones no están en su token, no hay filas (o
+`courseCompletedAt` queda `null`) — no es un error, es que esa plataforma no la usa.
 
 **Control Asistencia** (módulo `attendance/`, el antiguo asistencia-moodle): solo tiene datos de los cursos dados de
 alta ahí, y la actividad diaria sale del registro de Moodle con el plugin `local_wsgetlog` (hoy solo en ibecon). Los

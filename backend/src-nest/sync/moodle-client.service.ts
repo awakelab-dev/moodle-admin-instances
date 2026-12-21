@@ -103,6 +103,14 @@ export class MoodleClient {
     });
   }
 
+  /** wsfunction: core_completion_get_course_completion_status. Devuelve si el usuario completó el curso entero (y cuándo). Lanza si la finalización de curso no está habilitada. */
+  getCourseCompletionStatus(courseId: number, userId: number) {
+    return this.call('core_completion_get_course_completion_status', {
+      courseid: courseId,
+      userid: userId,
+    });
+  }
+
   /**
    * wsfunction: core_enrol_get_enrolled_users, igual que getEnrolledUsers pero
    * filtrando solo matrículas activas. Moodle espera los filtros de "options"
