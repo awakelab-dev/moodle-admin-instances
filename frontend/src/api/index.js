@@ -238,12 +238,6 @@ export const getHostingExtraGbRate = (year) =>
 export const getInfraCostRate = () =>
   cachedRequest('infra-cost-rate', () => request('/hosting-plans/infra-cost-rate', { cache: 'no-store' }));
 
-/* ─── Informe de uso SCORM (Storage) ─── */
-// Primer/último acceso por alumno y curso, ya sincronizado vía "Cursos y
-// Alumnos" — sin endpoint de sincronización propio (ver scorm-usage.service.ts).
-export const getScormUsage = (platformId) =>
-  request(`/scorm-usage/platforms/${platformId}`, { cache: 'no-store' });
-
 /* ─── Planes de hosting (mutaciones, solo superadmin) ─── */
 // Crea un plan de hosting nuevo.
 export const createHostingPlan = (data) =>

@@ -10,7 +10,6 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { UsersModule } from './users/users.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ScormModule } from './scorm/scorm.module';
-import { ScormUsageModule } from './scorm-usage/scorm-usage.module';
 import { SecurityModule } from './security/security.module';
 import { HostingPlansModule } from './hosting-plans/hosting-plans.module';
 import { AttendanceModule } from './attendance/attendance.module';
@@ -39,7 +38,6 @@ import { AppController } from './app.controller';
     UsersModule,
     NotificationsModule,
     ScormModule,
-    ScormUsageModule,
     SecurityModule,
     HostingPlansModule,
     AttendanceModule,

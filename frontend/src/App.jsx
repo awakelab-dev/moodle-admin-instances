@@ -3,7 +3,7 @@
 // vistas (sin react-router, solo estado local `view`) y el sidebar con sus
 // tres categorías colapsables.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog, CalendarCheck, FileSpreadsheet, Video, MonitorPlay } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog, CalendarCheck, FileSpreadsheet, Video } from 'lucide-react';
 import {
   clearAuthSession,
   getCurrentUser,
@@ -24,7 +24,6 @@ const CuotasAlmacenamientoPage = lazy(() => import('./components/CuotasAlmacenam
 const CostosPorPlataformaPage = lazy(() => import('./components/CostosPorPlataformaPage'));
 const HistoricoConsumosPage = lazy(() => import('./components/HistoricoConsumosPage'));
 const MargenesPage = lazy(() => import('./components/MargenesPage'));
-const ScormUsagePage = lazy(() => import('./components/ScormUsagePage'));
 const InsightsPage = lazy(() => import('./components/InsightsPage'));
 const CoursesStudentsPage = lazy(() => import('./components/CoursesStudentsPage'));
 const ZoomAttendancePage = lazy(() => import('./components/ZoomAttendancePage'));
@@ -203,7 +202,6 @@ export default function App() {
     'costos-plataforma',
     'historico-consumos',
     'margenes',
-    'scorm-usage',
   ];
   const ATTENDANCE_VIEWS = new Set([
     'asistencia-cursos',
@@ -318,7 +316,6 @@ export default function App() {
         awakelabOnly={awakelabOnly}
       />
     ),
-    'scorm-usage': <ScormUsagePage />,
     'courses-students': <CoursesStudentsPage />,
     'zoom-attendance': <ZoomAttendancePage userRole={currentUserRole} />,
     'asistencia-cursos': (
@@ -432,14 +429,6 @@ export default function App() {
                   >
                     <Scale size={16} />
                     Márgenes de ganancia y pérdida
-                  </button>
-                  <button
-                    type="button"
-                    className={`sidebar-nav-item ${resolvedView === 'scorm-usage' ? 'active' : ''}`}
-                    onClick={() => setView('scorm-usage')}
-                  >
-                    <MonitorPlay size={16} />
-                    Informe de uso SCORM
                   </button>
                   {isAdmin && (
                     <button
