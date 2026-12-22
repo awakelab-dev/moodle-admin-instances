@@ -3,6 +3,13 @@ import type { ApiClient, Platform } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { Anonymizer, anonymizerFromEnv } from './anonymizer';
 import { ProblemException } from './problem';
+import { MoodleClient } from '../sync/moodle-client.service';
+import { mapWithConcurrency } from '../sync/sync-helpers';
+
+/** Timeout corto para las llamadas EN VIVO de esta API (users-lookup, site-status): el que espera es un cliente HTTP externo, no un cron nocturno. */
+const LIVE_CALL_TIMEOUT_MS = 8000;
+/** Cuántas plataformas se consultan en vivo a la vez en /v1/site-status. */
+const SITE_STATUS_CONCURRENCY = 8;
 
 /**
  * API para sistemas (/api/v1): lo que Insights sabe de cada Moodle, para otros
@@ -158,6 +165,85 @@ export class ExternalApiService {
           },
         })),
     };
+  }
+
+  /**
+   * Busca cuentas de Moodle por idnumber, en vivo (core_user_get_users_by_field),
+   * para que ÁTICA cruce su matrícula de Salesforce con la cuenta de Moodle.
+   * No se guarda nada de esto: ni idnumber ni el resultado quedan en Insights.
+   */
+  async usersLookup(client: ApiClient, code: string, idnumbers: string[]) {
+    const platform = await this.platform(client, code);
+    if (!Array.isArray(idnumbers) || idnumbers.length === 0) {
+      throw new ProblemException(400, 'Bad Request', 'idnumbers must be a non-empty array of strings.');
+    }
+    if (idnumbers.length > 200) {
+      throw new ProblemException(400, 'Bad Request', 'idnumbers accepts at most 200 values per request.');
+    }
+    if (idnumbers.some((v) => typeof v !== 'string' || !v)) {
+      throw new ProblemException(400, 'Bad Request', 'idnumbers must contain only non-empty strings.');
+    }
+
+    const anonymizer = this.anonymizer(client);
+    const moodleClient = new MoodleClient(platform.url, platform.token);
+    let found: any[];
+    try {
+      found = await moodleClient.getUsersByField('idnumber', idnumbers, LIVE_CALL_TIMEOUT_MS);
+    } catch (err: any) {
+      throw new ProblemException(502, 'Bad Gateway', `Moodle lookup failed for platform ${code}: ${err.message}`);
+    }
+
+    return {
+      data: (Array.isArray(found) ? found : []).map((u: any) => ({
+        platform: platform.code,
+        id: u.id,
+        idnumber: anonymizer ? anonymizer.userIdnumber(u.idnumber) : u.idnumber,
+        username: anonymizer ? anonymizer.username(u.username) : u.username,
+        firstname: anonymizer ? anonymizer.firstName(u.firstname) : u.firstname,
+        lastname: anonymizer ? anonymizer.lastName(u.lastname) : u.lastname,
+        email: anonymizer ? anonymizer.email(u.email) : u.email,
+        suspended: Boolean(u.suspended),
+        lastaccess: isoFromUnix(u.lastaccess),
+      })),
+    };
+  }
+
+  /**
+   * Estado en vivo de cada plataforma visible para esta clave
+   * (core_webservice_get_site_info): si responde, versión, y qué funciones
+   * tiene habilitadas el token de Insights en esa plataforma. Una fila por
+   * plataforma, consultadas en paralelo con límite de concurrencia.
+   */
+  async siteStatus(client: ApiClient) {
+    const platforms = await this.prisma.platform.findMany({ orderBy: { code: 'asc' } });
+    const visible = platforms.filter((p) => this.allowedPlatform(client, p) && p.isActive);
+
+    const rows = await mapWithConcurrency(visible, SITE_STATUS_CONCURRENCY, async (platform) => {
+      const moodleClient = new MoodleClient(platform.url, platform.token);
+      try {
+        const info: any = await moodleClient.getSiteInfo(LIVE_CALL_TIMEOUT_MS);
+        return {
+          platform: platform.code,
+          sitename: info.sitename ?? null,
+          url: platform.url,
+          release: info.release ?? null,
+          available: true,
+          functions: Array.isArray(info.functions) ? info.functions.map((f: any) => f.name) : [],
+        };
+      } catch (err: any) {
+        return {
+          platform: platform.code,
+          sitename: null,
+          url: platform.url,
+          release: null,
+          available: false,
+          error: err.message,
+          functions: [],
+        };
+      }
+    });
+
+    return { data: rows };
   }
 
   /** Página de cursos de la plataforma, con su almacenamiento desglosado. */

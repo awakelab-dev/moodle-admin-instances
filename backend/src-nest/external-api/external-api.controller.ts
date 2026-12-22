@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
 import { Public } from '../common/decorators/public.decorator';
 import { ApiClientGuard, ApiScopeRequired } from './api-client.guard';
 import { ExternalApiService, PageQuery } from './external-api.service';
@@ -100,5 +100,24 @@ export class ExternalApiController {
   @ApiScopeRequired('attendance-results')
   attendanceResults(@Req() req: any, @Param('code') code: string, @Query() query: PageQuery) {
     return this.api.attendanceResults(req.apiClient, code, query);
+  }
+
+  /**
+   * Busca cuentas de Moodle por idnumber, EN VIVO (no datos sincronizados).
+   * POST porque acepta una lista de idnumbers, no parámetros de paginación.
+   */
+  @Post('platforms/:code/users/lookup')
+  @UseGuards(ApiClientGuard)
+  @ApiScopeRequired('users-lookup')
+  usersLookup(@Req() req: any, @Param('code') code: string, @Body() body: { idnumbers?: string[] }) {
+    return this.api.usersLookup(req.apiClient, code, body?.idnumbers ?? []);
+  }
+
+  /** Estado en vivo (no sincronizado) de cada plataforma visible para esta clave: si responde, versión y funciones habilitadas. */
+  @Get('site-status')
+  @UseGuards(ApiClientGuard)
+  @ApiScopeRequired('site-status')
+  siteStatus(@Req() req: any) {
+    return this.api.siteStatus(req.apiClient);
   }
 }

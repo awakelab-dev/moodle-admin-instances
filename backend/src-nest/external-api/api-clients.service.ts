@@ -24,6 +24,8 @@ export const API_SCOPES = [
   'attendance-itineraries',
   'attendance-courses',
   'attendance-results',
+  'users-lookup',
+  'site-status',
 ] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 

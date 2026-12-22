@@ -18,7 +18,7 @@ export class MoodleClient {
    * deshabilitada, parámetros inválidos, etc.); el resto de los métodos de
    * esta clase son atajos que llaman a esto con la wsfunction y params fijos.
    */
-  async call(wsfunction: string, params: Record<string, any> = {}) {
+  async call(wsfunction: string, params: Record<string, any> = {}, timeoutMs = 1200000) {
     const data = new URLSearchParams({
       wstoken: this.token,
       wsfunction,
@@ -35,10 +35,13 @@ export class MoodleClient {
         // con un nombre propio evita ese bloqueo en esos casos.
         'User-Agent': 'Aulacloner-MoodleSync/1.0 (+https://moodle-dashboard.awakelab.world)',
       },
-      // 20 minutos: hay plataformas con cursos de cientos de alumnos donde
-      // core_enrol_get_enrolled_users tarda más que el límite anterior
-      // (2 min), cortando la sincronización a mitad de camino.
-      timeout: 1200000,
+      // 20 minutos por defecto: hay plataformas con cursos de cientos de
+      // alumnos donde core_enrol_get_enrolled_users tarda más que el límite
+      // anterior (2 min), cortando la sincronización a mitad de camino. Las
+      // llamadas en vivo desde la API para sistemas (users-lookup,
+      // site-status) pasan un timeout mucho más corto, porque ahí el que
+      // espera es un cliente HTTP externo, no un cron nocturno.
+      timeout: timeoutMs,
     });
 
     if (res.data && res.data.exception) {
@@ -109,6 +112,35 @@ export class MoodleClient {
       courseid: courseId,
       userid: userId,
     });
+  }
+
+  /**
+   * wsfunction: core_user_get_users_by_field. Busca cuentas por un campo
+   * (p. ej. 'idnumber') con varios valores a la vez — Moodle espera cada
+   * valor como values[0], values[1]... (la API REST no soporta arrays
+   * anidados). Devuelve un array, uno por valor encontrado (los que no
+   * existen simplemente no aparecen).
+   */
+  getUsersByField(field: string, values: (string | number)[], timeoutMs?: number) {
+    const params: Record<string, any> = { field };
+    values.forEach((v, i) => {
+      params[`values[${i}]`] = v;
+    });
+    return timeoutMs === undefined
+      ? this.call('core_user_get_users_by_field', params)
+      : this.call('core_user_get_users_by_field', params, timeoutMs);
+  }
+
+  /**
+   * wsfunction: core_webservice_get_site_info. Info del sitio y, sobre todo
+   * aquí, la lista de funciones que el servicio externo del token tiene
+   * habilitadas (para comprobar en vivo si una plataforma soporta tal o
+   * cual función, sin necesidad de probarla una a una).
+   */
+  getSiteInfo(timeoutMs?: number) {
+    return timeoutMs === undefined
+      ? this.call('core_webservice_get_site_info')
+      : this.call('core_webservice_get_site_info', {}, timeoutMs);
   }
 
   /**

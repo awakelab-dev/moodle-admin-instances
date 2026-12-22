@@ -141,6 +141,77 @@ export const OPENAPI_DOCUMENT = {
       'ZoomParticipant',
       'Un tramo de conexión: una persona que entra y sale dos veces tiene dos filas. changedSince filtra por su sesión.',
     ),
+    '/platforms/{code}/users/lookup': {
+      post: {
+        summary: 'Busca cuentas de Moodle por idnumber (EN VIVO)',
+        description:
+          'A diferencia del resto de la API, esta ruta llama a Moodle en el momento (core_user_get_users_by_field), ' +
+          'no sirve datos sincronizados: pensada para cruzar un idnumber externo (p. ej. de Salesforce) con la cuenta ' +
+          'de Moodle. Los idnumber que no existan en la plataforma simplemente no aparecen en la respuesta.',
+        parameters: [{ $ref: '#/components/parameters/code' }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['idnumbers'],
+                properties: {
+                  idnumbers: {
+                    type: 'array',
+                    items: str,
+                    minItems: 1,
+                    maxItems: 200,
+                    description: 'Lista de idnumber a buscar en esta plataforma.',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Cuentas encontradas',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['data'],
+                  properties: { data: { type: 'array', items: { $ref: '#/components/schemas/UserLookupResult' } } },
+                },
+              },
+            },
+          },
+          ...errors,
+          '502': { $ref: '#/components/responses/Problem' },
+        },
+      },
+    },
+    '/site-status': {
+      get: {
+        summary: 'Estado en vivo de cada plataforma visible para esta clave',
+        description:
+          'EN VIVO (core_webservice_get_site_info), no datos sincronizados: una fila por plataforma, con si responde, ' +
+          'su versión y qué funciones tiene habilitadas el token de Insights. Pensado para que un sistema externo ' +
+          'sepa qué plataformas puede usar antes de llamarlas, no para validar tokens (Insights ya guarda los accesos).',
+        responses: {
+          '200': {
+            description: 'Estado por plataforma',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['data'],
+                  properties: { data: { type: 'array', items: { $ref: '#/components/schemas/SiteStatus' } } },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/Problem' },
+          '403': { $ref: '#/components/responses/Problem' },
+        },
+      },
+    },
   },
   components: {
     securitySchemes: { apiKey: { type: 'http', scheme: 'bearer', description: 'mik_<prefijo>_<secreto>' } },
@@ -274,6 +345,34 @@ export const OPENAPI_DOCUMENT = {
           isCompleted: bool,
           completedAt: instantN,
           changedAt: instant,
+        },
+      },
+      UserLookupResult: {
+        type: 'object',
+        required: ['platform', 'id', 'idnumber', 'suspended'],
+        properties: {
+          platform: str,
+          id: { ...int, description: 'Id de la cuenta en el Moodle de esta plataforma.' },
+          idnumber: personal('identifier', str),
+          username: personal('identifier', strN),
+          firstname: personal('identifier', strN),
+          lastname: personal('identifier', strN),
+          email: personal('contact', strN),
+          suspended: bool,
+          lastaccess: instantN,
+        },
+      },
+      SiteStatus: {
+        type: 'object',
+        required: ['platform', 'url', 'available'],
+        properties: {
+          platform: str,
+          sitename: strN,
+          url: str,
+          release: strN,
+          available: bool,
+          error: { ...strN, description: 'Solo si available es false: por qué no respondió.' },
+          functions: { type: 'array', items: str, description: 'Funciones de Web Service habilitadas en el token de Insights.' },
         },
       },
       DailyActivity: {

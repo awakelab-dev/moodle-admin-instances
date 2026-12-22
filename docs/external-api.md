@@ -25,9 +25,23 @@ Contrato completo en `GET /api/v1/openapi.json` (`backend/src-nest/external-api/
 | `GET /platforms/{code}/attendance-courses` | Cursos de Control Asistencia con su configuración y sus reglas por grupo | `changedSince` |
 | `GET /platforms/{code}/attendance-results` | Resultado de Control Asistencia por alumno y curso (minutos totales, grupo) | `changedSince` |
 | `GET /platforms/{code}/activity-completions` | Finalización de cada actividad del curso, por alumno (quiz, assign, forum...) | `changedSince` |
+| `POST /platforms/{code}/users/lookup` | Busca cuentas de Moodle por `idnumber` (una lista), **EN VIVO** | — |
+| `GET /site-status` | Estado en vivo de cada plataforma visible para la clave: si responde, versión y funciones habilitadas, **EN VIVO** | — |
 
 Páginas `{ data, nextCursor }` (`limit` 1–500, 100 por defecto; seguir `cursor` hasta `nextCursor = null`). Todas
 admiten `courseId`.
+
+**Las dos rutas marcadas EN VIVO no siguen el patrón del resto de la API**: en vez de servir datos ya sincronizados
+de Postgres, llaman a Moodle en el momento de la petición (timeout corto, 8s, para no dejar colgado al cliente HTTP).
+Son para ÁTICA:
+- `POST /platforms/{code}/users/lookup` (`core_user_get_users_by_field` sobre `idnumber`, hasta 200 valores por
+  petición): cruza un `idnumber` externo (p. ej. de Salesforce) con la cuenta de Moodle. Los `idnumber` que no existan
+  en esa plataforma simplemente no aparecen en la respuesta. Devuelve, por cada cuenta encontrada, `id`, `idnumber`,
+  `username`, `firstname`, `lastname`, `email`, `suspended` y `lastaccess` — nada de esto se guarda en Insights.
+- `GET /site-status` (`core_webservice_get_site_info`, una llamada por plataforma en paralelo): no es para validar
+  tokens (Insights ya guarda los accesos), es para que ÁTICA sepa, antes de llamarlas, qué plataformas existen, si
+  responden y qué funciones tiene habilitadas el token de Insights en cada una (`functions`). Si una plataforma no
+  responde, sale con `available: false` y un `error`, no se cae toda la respuesta.
 
 **`changedSince`:** la sincronización nocturna reescribe cursos y matrículas enteros, pero su `changedAt` solo avanza
 cuando cambia algo de lo que publica la fila (se guarda una huella, `row_hash`). Una matrícula que desaparece de Moodle
