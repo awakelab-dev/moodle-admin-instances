@@ -4,14 +4,17 @@ import { downloadXlsx } from '@/lib/excel';
 import { formatPlatformDisplayName } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
+// Fecha de un timestamp unix (segundos) en formato es-ES.
 function formatTimestamp(value) {
   if (!value) return '—';
   return new Date(value * 1000).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+// Texto de la última sincronización de la plataforma.
 function formatSyncedAt(value) {
   if (!value) return 'Esta plataforma todavía no se ha sincronizado desde Cursos y Alumnos.';
   return `Según la última sincronización de Cursos y Alumnos: ${new Date(value).toLocaleString('es-ES', {
@@ -20,13 +23,6 @@ function formatSyncedAt(value) {
   })}`;
 }
 
-// Informe de acceso tipo SCORM por alumno, para una plataforma elegida: el
-// mismo dato que usa la herramienta de Antonio para facturar ("Primer
-// acceso a Scorm") — si el alumno llegó a entrar al curso, y cuándo fue su
-// último acceso. Sale directo de CourseEnrollment (ya sincronizado por
-// "Cursos y Alumnos"), sin ninguna llamada nueva a Moodle ni botón de
-// sincronizar propio: para refrescarlo, se sincroniza la plataforma como
-// siempre.
 // Excel guarda las fechas sin zona horaria: se pasa la hora local tal cual
 // (como si fuera UTC) para que la celda muestre la misma hora que la tabla.
 function toExcelDate(value) {
@@ -35,10 +31,49 @@ function toExcelDate(value) {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000);
 }
 
+// "Sí"/"No" para la matrícula activa; sin matrícula = dado de baja del curso.
+function formatActive(value) {
+  if (value === true) return 'Sí';
+  if (value === false) return 'No';
+  return 'Sin matrícula (baja)';
+}
+
+// Límites del filtro de fechas (inputs "yyyy-mm-dd", hora local) en segundos unix.
+function dayStart(value) {
+  return value ? Math.floor(new Date(`${value}T00:00:00`).getTime() / 1000) : undefined;
+}
+function dayEnd(value) {
+  return value ? Math.floor(new Date(`${value}T23:59:59`).getTime() / 1000) : undefined;
+}
+
+// "yyyy-mm-dd" de una fecha local (valor de los inputs de fecha).
+function toInputDate(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// Rango por defecto: el mes anterior completo (el que se factura).
+function previousMonthRange() {
+  const now = new Date();
+  return {
+    from: toInputDate(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
+    to: toInputDate(new Date(now.getFullYear(), now.getMonth(), 0)),
+  };
+}
+
+const DEFAULT_RANGE = previousMonthRange();
+
 // Plataformas grandes (Ibecon, ~15.000 filas) bloqueaban el navegador
 // pintando todo de golpe; el Excel sigue llevando todas.
 const PAGE_SIZE = 100;
 
+const TABS = { consumo: 'consumo', excluidos: 'excluidos' };
+
+// Informe de primer acceso al SCORM por plataforma (mismo dato que la
+// herramienta de Antonio). Separa el consumo (solo alumnos, lo que se
+// factura) de la trazabilidad (staff y cuentas técnicas excluidas, con su
+// motivo). El backend lo lee de Aurora si la plataforma lo tiene
+// configurado; si no, usa una aproximación con los datos sincronizados.
 export default function ScormUsagePage({ awakelabOnly = false }) {
   const [allPlatforms, setAllPlatforms] = useState([]);
   const [platformId, setPlatformId] = useState('');
@@ -46,6 +81,9 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [page, setPage] = useState(0);
+  const [tab, setTab] = useState(TABS.consumo);
+  const [fromDate, setFromDate] = useState(DEFAULT_RANGE.from);
+  const [toDate, setToDate] = useState(DEFAULT_RANGE.to);
 
   useEffect(() => {
     getPlatforms()
@@ -58,11 +96,9 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
     [allPlatforms, awakelabOnly],
   );
 
+  // Por defecto, la primera plataforma que ya tenga datos sincronizados.
   useEffect(() => {
     if (!platforms.length || platforms.some((p) => p.id === platformId)) return;
-    // Prioriza una plataforma que ya tenga datos sincronizados de "Cursos y
-    // Alumnos" — si se elige por defecto una sin sincronizar, la tabla sale
-    // vacía y confunde en la primera impresión.
     const withData = platforms.find((p) => p.coursesLastSyncedAt);
     setPlatformId((withData || platforms[0]).id);
   }, [platforms, platformId]);
@@ -74,12 +110,13 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
     setError(null);
     setData(null);
     setPage(0);
-    getScormUsage(platformId)
+    // El rango se filtra en el servidor (en Aurora es obligatorio acotar por fecha).
+    getScormUsage(platformId, { from: dayStart(fromDate), to: dayEnd(toDate) })
       .then((result) => {
         if (!cancelled) setData(result);
       })
-      .catch(() => {
-        if (!cancelled) setError('No se pudo cargar el informe de acceso de esta plataforma.');
+      .catch((err) => {
+        if (!cancelled) setError(err?.message || 'No se pudo cargar el informe de acceso de esta plataforma.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -87,31 +124,74 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
     return () => {
       cancelled = true;
     };
-  }, [platformId]);
+  }, [platformId, fromDate, toDate]);
 
-  const records = data?.records || [];
+  const inRange = data?.records || [];
+  const isAurora = data?.source === 'aurora';
+  const customFieldNames = data?.customFieldNames || [];
+
+  const students = useMemo(() => inRange.filter((r) => !r.excluded), [inRange]);
+  const excluded = useMemo(() => inRange.filter((r) => r.excluded), [inRange]);
+
+  // Resumen de excluidos por motivo, de mayor a menor.
+  const excludedByReason = useMemo(() => {
+    const counts = new Map();
+    excluded.forEach((r) => counts.set(r.exclusionReason, (counts.get(r.exclusionReason) || 0) + 1));
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [excluded]);
+
+  const uniqueStudents = useMemo(() => new Set(students.map((r) => r.userId)).size, [students]);
+
+  const records = tab === TABS.consumo ? students : excluded;
   const pageCount = Math.max(1, Math.ceil(records.length / PAGE_SIZE));
   const pageRecords = records.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
+  // Vuelve a la primera página al cambiar de pestaña o de fechas.
+  useEffect(() => setPage(0), [tab, fromDate, toDate]);
+
+  const baseColumns = [
+    { header: 'Curso', key: 'courseName', width: 36, wrap: true },
+    { header: 'Alumno', key: 'fullname', width: 28 },
+    { header: 'Usuario', key: 'username', width: 20 },
+    { header: 'Email', key: 'email', width: 30 },
+    { header: 'Matrícula activa', key: 'active', width: 14 },
+    { header: isAurora ? 'Primer acceso a SCORM' : 'Primer acceso', key: 'firstAccess', width: 20, numFmt: 'dd/mm/yyyy hh:mm' },
+    { header: 'Último acceso al curso', key: 'lastAccess', width: 20, numFmt: 'dd/mm/yyyy hh:mm' },
+    { header: 'ID curso', key: 'courseId', width: 10 },
+    { header: 'Inicio curso', key: 'courseStart', width: 14, numFmt: 'dd/mm/yyyy' },
+    { header: 'Fin curso', key: 'courseEnd', width: 14, numFmt: 'dd/mm/yyyy' },
+    // Campos personalizados del curso (expediente, acción, grupo, horas...), como en el informe de Moodle.
+    ...customFieldNames.map((name, i) => ({ header: name, key: `cf${i}`, width: 16 })),
+  ];
+  const toRow = (r) => ({
+    courseName: r.courseName,
+    fullname: r.fullname,
+    username: r.username,
+    email: r.email,
+    active: formatActive(r.activeEnrollment),
+    firstAccess: toExcelDate(r.firstAccess),
+    lastAccess: toExcelDate(r.lastAccess),
+    courseId: r.courseId,
+    courseStart: toExcelDate(r.courseStartDate),
+    courseEnd: toExcelDate(r.courseEndDate),
+    reason: r.exclusionReason,
+    ...Object.fromEntries(customFieldNames.map((name, i) => [`cf${i}`, r.customFields?.[name] ?? ''])),
+  });
+
+  // Excel con dos hojas: el consumo facturable y la trazabilidad.
   const handleExport = () => {
-    if (!data?.records?.length) return;
+    if (!inRange.length) return;
+    const range = `-${fromDate || 'inicio'}_${toDate || 'hoy'}`;
     downloadXlsx({
-      filename: `acceso-scorm-${formatPlatformDisplayName(data.platformName)}.xlsx`,
-      sheetName: 'Acceso SCORM',
-      columns: [
-        { header: 'Curso', key: 'courseName', width: 36 },
-        { header: 'Alumno', key: 'fullname', width: 28 },
-        { header: 'Usuario', key: 'username', width: 20 },
-        { header: 'Primer acceso', key: 'firstAccess', width: 20, numFmt: 'dd/mm/yyyy hh:mm' },
-        { header: 'Último acceso', key: 'lastAccess', width: 20, numFmt: 'dd/mm/yyyy hh:mm' },
+      filename: `acceso-scorm-${formatPlatformDisplayName(data.platformName)}${range}.xlsx`,
+      sheets: [
+        { sheetName: 'Consumo (alumnos)', columns: baseColumns, rows: students.map(toRow) },
+        {
+          sheetName: 'Excluidos (trazabilidad)',
+          columns: [{ header: 'Motivo de exclusión', key: 'reason', width: 30 }, ...baseColumns],
+          rows: excluded.map(toRow),
+        },
       ],
-      rows: data.records.map((r) => ({
-        courseName: r.courseName,
-        fullname: r.fullname,
-        username: r.username,
-        firstAccess: toExcelDate(r.firstAccess),
-        lastAccess: toExcelDate(r.lastAccess),
-      })),
     });
   };
 
@@ -120,6 +200,9 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
     [platforms],
   );
 
+  const isExcludedTab = tab === TABS.excluidos;
+  const colSpan = isExcludedTab ? 6 : 5;
+
   return (
     <div className="flex flex-col gap-4">
       <Card className="p-4 flex flex-col gap-4">
@@ -127,7 +210,7 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
           <div className="flex flex-col gap-1">
             <span className="text-sm text-muted-foreground">Plataforma</span>
             <Select value={platformId} onValueChange={setPlatformId}>
-              <SelectTrigger className="w-72">
+              <SelectTrigger className="w-72 max-w-full">
                 <SelectValue placeholder="Elige una plataforma" />
               </SelectTrigger>
               <SelectContent>
@@ -140,58 +223,141 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
             </Select>
           </div>
 
-          <Button variant="outline" onClick={handleExport} disabled={!data?.records?.length}>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm text-muted-foreground">Primer acceso desde</span>
+            <Input id="scorm-from" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="w-40" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm text-muted-foreground">hasta</span>
+            <Input id="scorm-to" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="w-40" />
+          </label>
+          {(fromDate !== DEFAULT_RANGE.from || toDate !== DEFAULT_RANGE.to) && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setFromDate(DEFAULT_RANGE.from);
+                setToDate(DEFAULT_RANGE.to);
+              }}
+            >
+              Mes anterior
+            </Button>
+          )}
+
+          <Button variant="outline" onClick={handleExport} disabled={!inRange.length}>
             Descargar Excel
           </Button>
-
-          <span className="text-sm text-muted-foreground ml-auto">{formatSyncedAt(data?.lastSyncedAt)}</span>
         </div>
 
+        {data && isAurora && (
+          <p className="text-sm rounded-md border border-primary/40 bg-primary/10 px-3 py-2">
+            Primer acceso real al SCORM, leído en directo de la base de datos del Moodle. Incluye
+            alumnos dados de baja después de entrar.
+            {data.truncated && ' Hay demasiadas filas: acota el rango de fechas para verlas todas.'}
+          </p>
+        )}
+        {data && !isAurora && (
+          <p className="text-sm rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+            Aproximación: es el primer acceso a la plataforma, no al SCORM, y solo de alumnos que
+            siguen matriculados, así que no coincidirá con el informe de Moodle.{' '}
+            {data.auroraError
+              ? `No se pudo leer la base de datos del Moodle (${data.auroraError}).`
+              : data.auroraConfigured
+                ? 'La lectura directa del Moodle solo funciona en producción.'
+                : 'Para el dato exacto, rellena "Base de datos Aurora" de esta plataforma en Configuración → Plataformas.'}{' '}
+            {formatSyncedAt(data.lastSyncedAt)}
+          </p>
+        )}
+
         <p className="text-sm text-muted-foreground">
-          Para cada alumno con al menos un acceso registrado: cuándo entró al curso por primera y por
-          última vez (mismo dato que usa la facturación por "primer acceso" — no mide intentos ni nota).
-          Sale de los datos que "Cursos y Alumnos" ya sincroniza para toda la plataforma; sincroniza la
-          plataforma como siempre para refrescarlo.
+          El consumo cuenta solo alumnos. Tutores, docentes, administradores, gestores,
+          seguimiento y cuentas técnicas no se facturan, pero quedan listados en "Excluidos" con
+          el motivo, para poder revisarlos.
         </p>
 
         {error && <p className="text-sm text-destructive">{error}</p>}
       </Card>
+
+      {data && (
+        <div className="flex flex-wrap gap-3 text-sm">
+          <Card className="px-4 py-3 flex flex-col">
+            <span className="text-muted-foreground">Consumo (filas alumno-curso)</span>
+            <span className="text-2xl font-semibold tabular-nums">{students.length.toLocaleString('es-ES')}</span>
+          </Card>
+          <Card className="px-4 py-3 flex flex-col">
+            <span className="text-muted-foreground">Alumnos distintos</span>
+            <span className="text-2xl font-semibold tabular-nums">{uniqueStudents.toLocaleString('es-ES')}</span>
+          </Card>
+          <Card className="px-4 py-3 flex flex-col">
+            <span className="text-muted-foreground">Excluidos</span>
+            <span className="text-2xl font-semibold tabular-nums">{excluded.length.toLocaleString('es-ES')}</span>
+            {excludedByReason.length > 0 && (
+              <span className="text-xs text-muted-foreground">
+                {excludedByReason.map(([reason, n]) => `${reason}: ${n}`).join(' · ')}
+              </span>
+            )}
+          </Card>
+        </div>
+      )}
+
+      <div className="flex gap-2" role="tablist">
+        <Button
+          role="tab"
+          aria-selected={!isExcludedTab}
+          variant={isExcludedTab ? 'outline' : 'default'}
+          onClick={() => setTab(TABS.consumo)}
+        >
+          Consumo (alumnos) · {students.length.toLocaleString('es-ES')}
+        </Button>
+        <Button
+          role="tab"
+          aria-selected={isExcludedTab}
+          variant={isExcludedTab ? 'default' : 'outline'}
+          onClick={() => setTab(TABS.excluidos)}
+        >
+          Excluidos (trazabilidad) · {excluded.length.toLocaleString('es-ES')}
+        </Button>
+      </div>
 
       <Card className="p-0 overflow-hidden">
         <div className="table-wrapper">
           <Table>
             <TableHeader>
               <TableRow>
+                {isExcludedTab && <TableHead>Motivo</TableHead>}
                 <TableHead>Curso</TableHead>
-                <TableHead>Alumno</TableHead>
-                <TableHead>Primer acceso</TableHead>
-                <TableHead>Último acceso</TableHead>
+                <TableHead>{isExcludedTab ? 'Cuenta' : 'Alumno'}</TableHead>
+                <TableHead>Matrícula activa</TableHead>
+                <TableHead>{isAurora ? 'Primer acceso a SCORM' : 'Primer acceso'}</TableHead>
+                <TableHead>Último acceso al curso</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading && (
                 <TableRow>
-                  <TableCell colSpan={4}>Cargando…</TableCell>
+                  <TableCell colSpan={colSpan}>Cargando…</TableCell>
                 </TableRow>
               )}
-              {!loading && !error && records.length === 0 && (
+              {!loading && !error && data && records.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={4}>
-                    Sin alumnos con acceso registrado todavía en esta plataforma.
+                  <TableCell colSpan={colSpan}>
+                    {isExcludedTab
+                      ? 'Ninguna cuenta excluida en este rango.'
+                      : 'Sin alumnos con acceso registrado en este rango.'}
                   </TableCell>
                 </TableRow>
               )}
               {pageRecords.map((r) => (
                 <TableRow key={`${r.courseId}-${r.userId}`}>
+                  {isExcludedTab && <TableCell className="min-w-[9rem]">{r.exclusionReason}</TableCell>}
                   <TableCell>{r.courseName}</TableCell>
                   <TableCell>
                     {r.fullname || r.username}
-                    {r.fullname && r.username && (
-                      <span className="text-muted-foreground"> ({r.username})</span>
-                    )}
+                    {r.fullname && r.username && <span className="text-muted-foreground"> ({r.username})</span>}
+                    {r.email && <div className="text-xs text-muted-foreground break-all">{r.email}</div>}
                   </TableCell>
-                  <TableCell>{formatTimestamp(r.firstAccess)}</TableCell>
-                  <TableCell>{formatTimestamp(r.lastAccess)}</TableCell>
+                  <TableCell>{formatActive(r.activeEnrollment)}</TableCell>
+                  <TableCell className="whitespace-nowrap">{formatTimestamp(r.firstAccess)}</TableCell>
+                  <TableCell className="whitespace-nowrap">{formatTimestamp(r.lastAccess)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

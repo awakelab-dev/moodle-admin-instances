@@ -1,9 +1,6 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import mysql, { Pool } from 'mysql2/promise';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-
-const MAX_RETRIES = 3;
-const RETRY_BASE_DELAY_MS = 500;
+import { AuroraReaderService } from '../aurora/aurora-reader.service';
 
 /**
  * Tamaño REAL de la base de datos de cada Moodle, leído directamente del
@@ -24,65 +21,20 @@ const RETRY_BASE_DELAY_MS = 500;
  */
 @Injectable()
 export class InfraDbSizeService {
-  private readonly logger = new Logger(InfraDbSizeService.name);
-  private pool: Pool | null = null;
-
-  constructor(private prisma: PrismaService) {}
-
-  private getPool(): Pool {
-    if (!this.pool) {
-      const host = process.env.INSIGHTS_DB_HOST;
-      const port = Number(process.env.INSIGHTS_DB_PORT || 3306);
-      const user = process.env.INSIGHTS_DB_USER;
-      const password = process.env.INSIGHTS_DB_PASSWORD;
-      if (!host || !user || !password) {
-        throw new Error(
-          'Faltan las variables INSIGHTS_DB_HOST/INSIGHTS_DB_USER/INSIGHTS_DB_PASSWORD — ver /etc/moodle-insights/db.env en producción.',
-        );
-      }
-      this.pool = mysql.createPool({
-        host,
-        port,
-        user,
-        password,
-        charset: 'utf8mb4',
-        ssl: { rejectUnauthorized: true },
-        connectTimeout: 8000,
-        connectionLimit: 5,
-      });
-    }
-    return this.pool;
-  }
-
-  private async withRetries<T>(fn: () => Promise<T>): Promise<T> {
-    let lastErr: any;
-    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-      try {
-        return await fn();
-      } catch (err) {
-        lastErr = err;
-        this.logger.warn(`Intento ${attempt}/${MAX_RETRIES} falló: ${(err as Error).message}`);
-        if (attempt < MAX_RETRIES) {
-          await new Promise((resolve) => setTimeout(resolve, RETRY_BASE_DELAY_MS * 2 ** (attempt - 1)));
-        }
-      }
-    }
-    throw lastErr;
-  }
+  constructor(
+    private prisma: PrismaService,
+    private aurora: AuroraReaderService,
+  ) {}
 
   // Suma data_length + index_length de todas las tablas del esquema — es
   // una consulta a information_schema (metadatos), no escanea las tablas
   // reales de alumnos, así que es segura incluso sin filtrar por fecha/curso.
   private async queryDatabaseSizeBytes(databaseName: string): Promise<number> {
-    const pool = this.getPool();
-    return this.withRetries(async () => {
-      const [rows] = await pool.query<any[]>(
-        'SELECT SUM(data_length + index_length) AS bytes FROM information_schema.tables WHERE table_schema = ?',
-        [databaseName],
-      );
-      const bytes = Number(rows?.[0]?.bytes || 0);
-      return bytes;
-    });
+    const rows = await this.aurora.query<{ bytes: string | number | null }>(
+      "SELECT SUM(data_length + index_length) AS bytes FROM information_schema.tables WHERE table_schema = ?",
+      [databaseName],
+    );
+    return Number(rows?.[0]?.bytes || 0);
   }
 
   async syncPlatformDbSize(platformId: string) {
@@ -97,7 +49,7 @@ export class InfraDbSizeService {
     // Se valida aquí, fuera de withRetries: un fallo de configuración no es
     // transitorio (reintentarlo no lo arregla) y solo pasaría en local, nunca
     // en AWK-Dev (producción ya tiene /etc/moodle-insights/db.env cargado).
-    if (!process.env.INSIGHTS_DB_HOST || !process.env.INSIGHTS_DB_USER || !process.env.INSIGHTS_DB_PASSWORD) {
+    if (!this.aurora.isConfigured()) {
       throw new BadRequestException(
         'Faltan las variables INSIGHTS_DB_HOST/INSIGHTS_DB_USER/INSIGHTS_DB_PASSWORD — ver /etc/moodle-insights/db.env en producción. Esta función solo es alcanzable desde la red de Lightsail donde corre Insights en producción, no desde un entorno local.',
       );

@@ -239,10 +239,15 @@ export const getInfraCostRate = () =>
   cachedRequest('infra-cost-rate', () => request('/hosting-plans/infra-cost-rate', { cache: 'no-store' }));
 
 /* ─── Informe de uso SCORM (Storage) ─── */
-// Primer/último acceso por alumno y curso, ya sincronizado vía "Cursos y
-// Alumnos" — sin endpoint de sincronización propio (ver scorm-usage.service.ts).
-export const getScormUsage = (platformId) =>
-  request(`/scorm-usage/platforms/${platformId}`, { cache: 'no-store' });
+// Primer acceso al SCORM por alumno y curso (ver scorm-usage.service.ts).
+// from/to en segundos unix: rango de primer acceso.
+export const getScormUsage = (platformId, { from, to } = {}) => {
+  const params = new URLSearchParams();
+  if (from !== undefined) params.set('from', String(from));
+  if (to !== undefined) params.set('to', String(to));
+  const qs = params.toString();
+  return request(`/scorm-usage/platforms/${platformId}${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+};
 
 /* ─── Planes de hosting (mutaciones, solo superadmin) ─── */
 // Crea un plan de hosting nuevo.
