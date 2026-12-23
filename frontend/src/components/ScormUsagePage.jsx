@@ -8,12 +8,6 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
-// Fecha de un timestamp unix (segundos) en formato es-ES.
-function formatTimestamp(value) {
-  if (!value) return '—';
-  return new Date(value * 1000).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
-}
-
 // Texto de la última sincronización de la plataforma.
 function formatSyncedAt(value) {
   if (!value) return 'Esta plataforma todavía no se ha sincronizado desde Cursos y Alumnos.';
@@ -32,6 +26,23 @@ function toExcelDate(value) {
 }
 
 // "Sí"/"No" para la matrícula activa; sin matrícula = dado de baja del curso.
+// Celda de fecha compacta: día en una línea y hora debajo, en gris.
+function DateCell({ value }) {
+  if (!value) return <span className="text-muted-foreground">—</span>;
+  const d = new Date(value * 1000);
+  return (
+    <div className="whitespace-nowrap tabular-nums">
+      {d.toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" })}
+      <div className="text-xs text-muted-foreground">{d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}</div>
+    </div>
+  );
+}
+
+// Permite partir la línea después de cada "_" (códigos tipo ADGG021PO_FUNDAMENTOS) sin cortar palabras.
+function breakAfterUnderscores(text) {
+  return text ? String(text).replace(/_/g, "_\u200B") : text;
+}
+
 function formatActive(value) {
   if (value === true) return 'Sí';
   if (value === false) return 'No';
@@ -149,18 +160,20 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
   // Vuelve a la primera página al cambiar de pestaña o de fechas.
   useEffect(() => setPage(0), [tab, fromDate, toDate]);
 
+  // Columnas del Excel: las mismas, en el mismo orden y con los mismos nombres que el informe
+  // "Acceso SCORM por usuario" de Moodle que usa Antonio. "ID único del curso" es el ID del curso en Moodle.
   const baseColumns = [
-    { header: 'Curso', key: 'courseName', width: 36, wrap: true },
-    { header: 'Alumno', key: 'fullname', width: 28 },
-    { header: 'Usuario', key: 'username', width: 20 },
-    { header: 'Email', key: 'email', width: 30 },
-    { header: 'Matrícula activa', key: 'active', width: 14 },
-    { header: isAurora ? 'Primer acceso a SCORM' : 'Primer acceso', key: 'firstAccess', width: 20, numFmt: 'dd/mm/yyyy hh:mm' },
-    { header: 'Último acceso al curso', key: 'lastAccess', width: 20, numFmt: 'dd/mm/yyyy hh:mm' },
-    { header: 'ID curso', key: 'courseId', width: 10 },
-    { header: 'Inicio curso', key: 'courseStart', width: 14, numFmt: 'dd/mm/yyyy' },
-    { header: 'Fin curso', key: 'courseEnd', width: 14, numFmt: 'dd/mm/yyyy' },
-    // Campos personalizados del curso (expediente, acción, grupo, horas...), como en el informe de Moodle.
+    { header: 'ID único del curso', key: 'courseId', width: 10 },
+    { header: 'Nombre completo del curso con enlace', key: 'courseName', width: 40, wrap: true },
+    { header: 'Nombre completo con enlace', key: 'fullname', width: 28, wrap: true },
+    { header: 'Matrícula activa', key: 'active', width: 12 },
+    { header: 'Fecha de inicio del curso', key: 'courseStart', width: 18, numFmt: 'dd/mm/yyyy hh:mm' },
+    { header: 'Fecha de finalización del curso', key: 'courseEnd', width: 18, numFmt: 'dd/mm/yyyy hh:mm' },
+    { header: 'Nombre de usuario', key: 'username', width: 16 },
+    { header: 'Dirección de correo', key: 'email', width: 30 },
+    { header: 'Primer acceso a Scorm', key: 'firstAccess', width: 18, numFmt: 'dd/mm/yyyy hh:mm' },
+    // Campos personalizados del curso (Num expediente, Num acción, Num grupo, Horas, Convocatoria,
+    // Editorial, Ámbito, Año...), con su nombre y orden de Moodle. Solo llegan con la lectura de producción.
     ...customFieldNames.map((name, i) => ({ header: name, key: `cf${i}`, width: 16 })),
   ];
   const toRow = (r) => ({
@@ -170,7 +183,6 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
     email: r.email,
     active: formatActive(r.activeEnrollment),
     firstAccess: toExcelDate(r.firstAccess),
-    lastAccess: toExcelDate(r.lastAccess),
     courseId: r.courseId,
     courseStart: toExcelDate(r.courseStartDate),
     courseEnd: toExcelDate(r.courseEndDate),
@@ -201,7 +213,7 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
   );
 
   const isExcludedTab = tab === TABS.excluidos;
-  const colSpan = isExcludedTab ? 6 : 5;
+  const colSpan = isExcludedTab ? 7 : 6;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -225,11 +237,11 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
 
           <label className="flex flex-col gap-1">
             <span className="text-sm text-muted-foreground">Primer acceso desde</span>
-            <Input id="scorm-from" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="w-40" />
+            <Input id="scorm-from" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="w-28" />
           </label>
           <label className="flex flex-col gap-1">
             <span className="text-sm text-muted-foreground">hasta</span>
-            <Input id="scorm-to" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="w-40" />
+            <Input id="scorm-to" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="w-28" />
           </label>
           {(fromDate !== DEFAULT_RANGE.from || toDate !== DEFAULT_RANGE.to) && (
             <Button
@@ -320,15 +332,16 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
 
       <Card className="p-0 overflow-hidden">
         <div className="table-wrapper">
-          <Table>
+          <Table className="text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:px-2">
             <TableHeader>
               <TableRow>
-                {isExcludedTab && <TableHead>Motivo</TableHead>}
+                {isExcludedTab && <TableHead className="w-28">Motivo</TableHead>}
+                <TableHead className="w-14">ID curso</TableHead>
                 <TableHead>Curso</TableHead>
                 <TableHead>{isExcludedTab ? 'Cuenta' : 'Alumno'}</TableHead>
-                <TableHead>Matrícula activa</TableHead>
+                <TableHead className="whitespace-nowrap">Matrícula</TableHead>
                 <TableHead>{isAurora ? 'Primer acceso a SCORM' : 'Primer acceso'}</TableHead>
-                <TableHead>Último acceso al curso</TableHead>
+                <TableHead>Último acceso</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -348,16 +361,21 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
               )}
               {pageRecords.map((r) => (
                 <TableRow key={`${r.courseId}-${r.userId}`}>
-                  {isExcludedTab && <TableCell className="min-w-[9rem]">{r.exclusionReason}</TableCell>}
-                  <TableCell>{r.courseName}</TableCell>
-                  <TableCell>
+                  {isExcludedTab && (
+                    <TableCell className="w-28">
+                      <span className="inline-block rounded-md border border-border bg-surface-muted px-2 py-0.5 text-xs leading-snug">{r.exclusionReason}</span>
+                    </TableCell>
+                  )}
+                  <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">{r.courseId}</TableCell>
+                  <TableCell className="min-w-[11rem] [overflow-wrap:anywhere]">{breakAfterUnderscores(r.courseName)}</TableCell>
+                  <TableCell className="min-w-[11rem] [overflow-wrap:anywhere]">
                     {r.fullname || r.username}
                     {r.fullname && r.username && <span className="text-muted-foreground"> ({r.username})</span>}
                     {r.email && <div className="text-xs text-muted-foreground break-all">{r.email}</div>}
                   </TableCell>
-                  <TableCell>{formatActive(r.activeEnrollment)}</TableCell>
-                  <TableCell className="whitespace-nowrap">{formatTimestamp(r.firstAccess)}</TableCell>
-                  <TableCell className="whitespace-nowrap">{formatTimestamp(r.lastAccess)}</TableCell>
+                  <TableCell className="w-16">{formatActive(r.activeEnrollment)}</TableCell>
+                  <TableCell><DateCell value={r.firstAccess} /></TableCell>
+                  <TableCell><DateCell value={r.lastAccess} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>
