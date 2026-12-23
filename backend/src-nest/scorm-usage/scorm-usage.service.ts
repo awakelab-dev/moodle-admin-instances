@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuroraReaderService } from '../aurora/aurora-reader.service';
+import { MoodleClient } from '../sync/moodle-client.service';
 import {
   DETECT_SCORM_TABLES_SQL,
   ScormTrackSchema,
@@ -14,6 +15,19 @@ import {
 // En Moodle el curso con id 1 es la portada del sitio (SITEID), no un curso
 // real: no cuenta como consumo ni como trazabilidad.
 const SITE_COURSE_ID = 1;
+
+// Campos personalizados del curso que muestra el informe "Acceso SCORM por usuario" de Moodle,
+// en su orden. Se muestran siempre (vacíos si el curso no los tiene); el resto de campos se ignora.
+export const REPORT_CUSTOM_FIELDS = [
+  'Num expediente',
+  'Num acción',
+  'Num grupo',
+  'Horas',
+  'Convocatoria (estable)',
+  'Editorial (estable)',
+  'Ámbito',
+  'Año',
+];
 
 // Roles de Moodle (shortname) que nunca son alumnos — el dato viene en
 // CourseEnrollment.roles cuando la matrícula tiene un rol asignado.
@@ -230,11 +244,23 @@ export class ScormUsageService {
         this.logger.warn(`Aurora no disponible para ${platform.name}: ${auroraError}`);
       }
     }
-    if (!records) records = await this.fromSync(platformId, from, to);
+    if (!records) {
+      records = await this.fromSync(platformId, from, to);
+      // Sin Aurora, los campos personalizados del curso (Num expediente, Horas, Año...) se piden en
+      // vivo a Moodle por Web Services. Si el token no lo permite, el informe sale igual sin ellos.
+      if (records.length && platform.token) {
+        try {
+          customFieldNames = await this.attachCustomFieldsViaWs(platform.url, platform.token, records);
+        } catch (err) {
+          this.logger.warn(`Campos personalizados no disponibles para ${platform.name}: ${(err as Error).message}`);
+        }
+      }
+    }
 
     return {
       platformId,
       platformName: platform.name,
+      platformUrl: platform.url,
       lastSyncedAt: platform.coursesLastSyncedAt,
       source,
       auroraConfigured: Boolean(platform.auroraDatabaseName),
@@ -242,12 +268,37 @@ export class ScormUsageService {
       from,
       to,
       truncated: source === 'aurora' && records.length >= AURORA_ROW_LIMIT,
-      customFieldNames,
+      customFieldNames: REPORT_CUSTOM_FIELDS,
       records: records.sort(byCourseThenName),
     };
   }
 
   // Aproximación con datos sincronizados: primer acceso a la plataforma dentro del rango.
+  // Lee los campos personalizados de los cursos del informe con core_course_get_courses_by_field
+  // (de 100 en 100) y los añade a cada fila. Devuelve los nombres en el orden en que los da Moodle.
+  private async attachCustomFieldsViaWs(url: string, token: string, records: ScormUsageRecord[]): Promise<string[]> {
+    const client = new MoodleClient(url, token);
+    const courseIds = [...new Set(records.map((r) => r.courseId))];
+    const byCourse = new Map<number, Record<string, string>>();
+    const names: string[] = [];
+    for (let i = 0; i < courseIds.length; i += 100) {
+      const chunk = courseIds.slice(i, i + 100);
+      const resp: any = await client.call('core_course_get_courses_by_field', { field: 'ids', value: chunk.join(',') }, 60000);
+      for (const course of resp?.courses || []) {
+        const values: Record<string, string> = {};
+        for (const cf of course.customfields || []) {
+          if (!cf?.name) continue;
+          if (!names.includes(cf.name)) names.push(cf.name);
+          const raw = cf.value ?? '';
+          values[cf.name] = raw === null ? '' : String(raw).replace(/<[^>]*>/g, '').trim();
+        }
+        byCourse.set(Number(course.id), values);
+      }
+    }
+    for (const r of records) r.customFields = byCourse.get(r.courseId) || {};
+    return names;
+  }
+
   private async fromSync(platformId: string, from: number, to: number): Promise<ScormUsageRecord[]> {
     const [courses, enrollments] = await Promise.all([
       this.prisma.course.findMany({

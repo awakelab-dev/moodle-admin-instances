@@ -3019,3 +3019,45 @@ input:focus-visible {
 .asis-detail-header > div {
   flex: 1;
 }
+
+/* ─── Menú lateral plegable ─── */
+.sidebar-toggle {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-border-soft);
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.sidebar-toggle:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.sidebar-toggle:focus-visible,
+.content-topbar-menu:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.content-topbar-menu {
+  margin-right: auto;
+}
+
+/* Menú oculto: .sidebar fija display:flex, así que el atributo hidden necesita su propia regla. */
+.sidebar[hidden] {
+  display: none;
+}
+
+/* Con el menú oculto, el contenido aprovecha más ancho. */
+.app-shell.sidebar-collapsed .main,
+.app-shell.sidebar-collapsed .content-topbar {
+  width: min(1600px, 100%);
+}

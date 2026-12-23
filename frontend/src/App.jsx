@@ -3,7 +3,7 @@
 // vistas (sin react-router, solo estado local `view`) y el sidebar con sus
 // tres categorías colapsables.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog, CalendarCheck, FileSpreadsheet, Video, MonitorPlay } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, HardDrive, Receipt, TrendingUp, Scale, Settings, GraduationCap, Users, Sun, Moon, Bell, PlayCircle, ShieldAlert, Wrench, Layers, UserCog, PanelLeftClose, PanelLeftOpen, CalendarCheck, FileSpreadsheet, Video, MonitorPlay } from 'lucide-react';
 import {
   clearAuthSession,
   getCurrentUser,
@@ -69,6 +69,21 @@ export default function App() {
   const [attendanceNavExpanded, setAttendanceNavExpanded] = useState(true);
   const [selectedAttendanceCourse, setSelectedAttendanceCourse] = useState(null);
   const [configNavExpanded, setConfigNavExpanded] = useState(true);
+  // Menú lateral plegable: oculto deja todo el ancho al contenido. Se recuerda en este navegador.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('sidebarCollapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('sidebarCollapsed', sidebarCollapsed ? '1' : '0');
+    } catch {
+      /* sin almacenamiento local: solo dura la sesión */
+    }
+  }, [sidebarCollapsed]);
   // Tema claro de toda la app (Dashboard, Cursos y Alumnos, Storage,
   // Configuración, Usuarios). Preferencia por navegador (no por
   // usuario/servidor): es una comodidad visual personal, no un dato que
@@ -371,8 +386,8 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell ${lightTheme ? 'theme-light' : ''}`}>
-      <aside className="sidebar">
+    <div className={`app-shell ${lightTheme ? 'theme-light' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <aside className="sidebar" hidden={sidebarCollapsed}>
         <div className="sidebar-brand">
           <div className="brand-mark" aria-hidden="true">
             <span />
@@ -383,6 +398,15 @@ export default function App() {
             <p className="brand-kicker">AWK PLATFORMS MANAGER</p>
             <h1 className="logo">AWK Platforms Manager</h1>
           </div>
+          <button
+            type="button"
+            className="sidebar-toggle"
+            onClick={() => setSidebarCollapsed(true)}
+            title="Ocultar menú"
+            aria-label="Ocultar menú"
+          >
+            <PanelLeftClose size={18} />
+          </button>
         </div>
 
         <nav className="sidebar-nav" aria-label="Secciones principales">
@@ -672,6 +696,19 @@ export default function App() {
 
       <div className="app-content">
         <div className="content-topbar">
+          {sidebarCollapsed && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="content-topbar-menu"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Mostrar menú"
+            >
+              <PanelLeftOpen size={16} />
+              Menú
+            </Button>
+          )}
           {isStorageSectionView && (
             <>
               <label className="awakelab-filter-toggle">

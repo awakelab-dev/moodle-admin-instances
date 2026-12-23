@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPlatforms, getScormUsage } from '../api';
 import { downloadXlsx } from '@/lib/excel';
 import { formatPlatformDisplayName } from '@/lib/utils';
@@ -36,6 +36,17 @@ function DateCell({ value }) {
       <div className="text-xs text-muted-foreground">{d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}</div>
     </div>
   );
+}
+
+// Fecha corta dd/mm/aaaa para las fechas de inicio y fin del curso.
+function formatShortDate(value) {
+  if (!value) return '—';
+  return new Date(value * 1000).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+// Cabecera corta en pantalla para los campos del curso (el nombre completo va en el title).
+function shortFieldLabel(name) {
+  return name.replace(' (estable)', '').replace(/^Num /, 'Nº ');
 }
 
 // Permite partir la línea después de cada "_" (códigos tipo ADGG021PO_FUNDAMENTOS) sin cortar palabras.
@@ -160,32 +171,49 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
   // Vuelve a la primera página al cambiar de pestaña o de fechas.
   useEffect(() => setPage(0), [tab, fromDate, toDate]);
 
-  // Columnas del Excel: las mismas, en el mismo orden y con los mismos nombres que el informe
-  // "Acceso SCORM por usuario" de Moodle que usa Antonio. "ID único del curso" es el ID del curso en Moodle.
+  // Al cambiar de página, pestaña o plataforma, la tabla vuelve arriba del todo (y a la izquierda)
+  // y, si quedó por encima de la pantalla, se desplaza la página hasta su inicio.
+  const tableScrollRef = useRef(null);
+  useEffect(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: 0, left: 0 });
+    if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' });
+  }, [page, tab, platformId]);
+
+  // Enlaces a Moodle del curso y del usuario (las columnas "con enlace" del informe de Moodle).
+  const moodleBase = (data?.platformUrl || '').replace(/\/+$/, '');
+  const courseUrl = (r) => (moodleBase ? `${moodleBase}/course/view.php?id=${r.courseId}` : '');
+  const userUrl = (r) => (moodleBase ? `${moodleBase}/user/view.php?id=${r.userId}&course=${r.courseId}` : '');
+  const link = (text, url) => (url && text ? { text, hyperlink: url } : text || '');
+
+  // Columnas del informe (pantalla y Excel, mismo orden): los campos del informe "Acceso SCORM por
+  // usuario" de Moodle, en el orden que pidió Antonio, y después los campos personalizados del curso
+  // (Num expediente, Num acción, Num grupo, Horas, Convocatoria, Editorial, Ámbito, Año...).
   const baseColumns = [
     { header: 'ID único del curso', key: 'courseId', width: 10 },
     { header: 'Nombre completo del curso con enlace', key: 'courseName', width: 40, wrap: true },
-    { header: 'Nombre completo con enlace', key: 'fullname', width: 28, wrap: true },
-    { header: 'Matrícula activa', key: 'active', width: 12 },
+    { header: 'URL del curso', key: 'courseUrl', width: 48 },
     { header: 'Fecha de inicio del curso', key: 'courseStart', width: 18, numFmt: 'dd/mm/yyyy hh:mm' },
     { header: 'Fecha de finalización del curso', key: 'courseEnd', width: 18, numFmt: 'dd/mm/yyyy hh:mm' },
     { header: 'Nombre de usuario', key: 'username', width: 16 },
+    { header: 'Nombre completo con enlace', key: 'fullname', width: 28, wrap: true },
     { header: 'Dirección de correo', key: 'email', width: 30 },
     { header: 'Primer acceso a Scorm', key: 'firstAccess', width: 18, numFmt: 'dd/mm/yyyy hh:mm' },
-    // Campos personalizados del curso (Num expediente, Num acción, Num grupo, Horas, Convocatoria,
-    // Editorial, Ámbito, Año...), con su nombre y orden de Moodle. Solo llegan con la lectura de producción.
+    { header: 'Matrícula activa', key: 'active', width: 12 },
     ...customFieldNames.map((name, i) => ({ header: name, key: `cf${i}`, width: 16 })),
   ];
   const toRow = (r) => ({
-    courseName: r.courseName,
-    fullname: r.fullname,
-    username: r.username,
-    email: r.email,
-    active: formatActive(r.activeEnrollment),
-    firstAccess: toExcelDate(r.firstAccess),
     courseId: r.courseId,
+    courseName: link(r.courseName, courseUrl(r)),
+    courseUrl: courseUrl(r),
     courseStart: toExcelDate(r.courseStartDate),
     courseEnd: toExcelDate(r.courseEndDate),
+    username: r.username,
+    fullname: link(r.fullname, userUrl(r)),
+    email: r.email,
+    firstAccess: toExcelDate(r.firstAccess),
+    active: formatActive(r.activeEnrollment),
     reason: r.exclusionReason,
     ...Object.fromEntries(customFieldNames.map((name, i) => [`cf${i}`, r.customFields?.[name] ?? ''])),
   });
@@ -213,7 +241,7 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
   );
 
   const isExcludedTab = tab === TABS.excluidos;
-  const colSpan = isExcludedTab ? 7 : 6;
+  const colSpan = (isExcludedTab ? 10 : 9) + customFieldNames.length;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -331,17 +359,27 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
       </div>
 
       <Card className="p-0 overflow-hidden">
-        <div className="table-wrapper">
-          <Table className="text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:px-2">
+        <div ref={tableScrollRef} className="table-wrapper max-h-[calc(100vh-10rem)] overflow-auto">
+          <Table className="[&_td]:px-2 [&_td]:py-1.5 [&_td]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-surface [&_th]:px-2 [&_th]:h-auto [&_th]:py-2 [&_th]:text-[0.65rem]">
             <TableHeader>
               <TableRow>
                 {isExcludedTab && <TableHead className="w-28">Motivo</TableHead>}
-                <TableHead className="w-14">ID curso</TableHead>
-                <TableHead>Curso</TableHead>
-                <TableHead>{isExcludedTab ? 'Cuenta' : 'Alumno'}</TableHead>
-                <TableHead className="whitespace-nowrap">Matrícula</TableHead>
-                <TableHead>{isAurora ? 'Primer acceso a SCORM' : 'Primer acceso'}</TableHead>
-                <TableHead>Último acceso</TableHead>
+                <TableHead title="ID único del curso">ID curso</TableHead>
+                <TableHead title="Nombre completo del curso con enlace">Curso</TableHead>
+                <TableHead title="Nombre completo con enlace">Nombre completo</TableHead>
+                <TableHead title="Matrícula activa">Matrícula activa</TableHead>
+                <TableHead title="Fecha de inicio del curso">Inicio curso</TableHead>
+                <TableHead title="Fecha de finalización del curso">Fin curso</TableHead>
+                <TableHead title="Nombre de usuario">Usuario</TableHead>
+                <TableHead title="Dirección de correo">Correo</TableHead>
+                <TableHead title={isAurora ? 'Primer acceso a Scorm' : 'Primer acceso'}>
+                  {isAurora ? 'Primer acceso Scorm' : 'Primer acceso'}
+                </TableHead>
+                {customFieldNames.map((name) => (
+                  <TableHead key={name} title={name}>
+                    {shortFieldLabel(name)}
+                  </TableHead>
+                ))}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -367,15 +405,35 @@ export default function ScormUsagePage({ awakelabOnly = false }) {
                     </TableCell>
                   )}
                   <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">{r.courseId}</TableCell>
-                  <TableCell className="min-w-[11rem] [overflow-wrap:anywhere]">{breakAfterUnderscores(r.courseName)}</TableCell>
-                  <TableCell className="min-w-[11rem] [overflow-wrap:anywhere]">
-                    {r.fullname || r.username}
-                    {r.fullname && r.username && <span className="text-muted-foreground"> ({r.username})</span>}
-                    {r.email && <div className="text-xs text-muted-foreground break-all">{r.email}</div>}
+                  <TableCell className="min-w-[13rem] max-w-[16rem] [overflow-wrap:anywhere]">
+                    {courseUrl(r) ? (
+                      <a href={courseUrl(r)} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                        {breakAfterUnderscores(r.courseName)}
+                      </a>
+                    ) : (
+                      breakAfterUnderscores(r.courseName)
+                    )}
                   </TableCell>
-                  <TableCell className="w-16">{formatActive(r.activeEnrollment)}</TableCell>
+                  <TableCell className="min-w-[8rem] [overflow-wrap:anywhere]">
+                    {userUrl(r) && r.fullname ? (
+                      <a href={userUrl(r)} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                        {r.fullname}
+                      </a>
+                    ) : (
+                      r.fullname || '—'
+                    )}
+                  </TableCell>
+                  <TableCell>{formatActive(r.activeEnrollment)}</TableCell>
+                  <TableCell className="whitespace-nowrap tabular-nums">{formatShortDate(r.courseStartDate)}</TableCell>
+                  <TableCell className="whitespace-nowrap tabular-nums">{formatShortDate(r.courseEndDate)}</TableCell>
+                  <TableCell className="whitespace-nowrap">{r.username || '—'}</TableCell>
+                  <TableCell className="min-w-[8rem] break-all">{r.email || '—'}</TableCell>
                   <TableCell><DateCell value={r.firstAccess} /></TableCell>
-                  <TableCell><DateCell value={r.lastAccess} /></TableCell>
+                  {customFieldNames.map((name) => (
+                    <TableCell key={name} className="tabular-nums [overflow-wrap:anywhere]">
+                      {r.customFields?.[name] || '—'}
+                    </TableCell>
+                  ))}
                 </TableRow>
               ))}
             </TableBody>
