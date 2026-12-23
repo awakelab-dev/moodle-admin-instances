@@ -44,15 +44,22 @@ export class AttendanceAccessService {
   // `limited` solo puede operar sobre las plataformas de su whitelist
   // (UserPlatformAccess) — la misma restricción que ya aplica en
   // Dashboard/Cursos, respetada aquí en todo el módulo de asistencia.
+  // attendance_admin/attendance_user NO usan UserPlatformAccess (esa whitelist
+  // es un concepto de Dashboard/Cursos para "limited"): su alcance lo marca
+  // solo permittedItineraryIds, así que aquí no tienen restricción por
+  // plataforma — si no, un attendance_user recién creado (sin ninguna fila en
+  // UserPlatformAccess) vería 0 plataformas, bloqueando también los
+  // itinerarios que sí se le asignaron.
+  async permittedPlatformIds(user: PublicUser): Promise<string[] | null> {
+    if (user.role === 'attendance_admin' || user.role === 'attendance_user') return null;
+    return this.users.getPermittedPlatformIds(user);
+  }
+
   async assertPlatformAllowed(user: PublicUser, platformId: string) {
-    const permitted = await this.users.getPermittedPlatformIds(user);
+    const permitted = await this.permittedPlatformIds(user);
     if (permitted !== null && !permitted.includes(platformId)) {
       throw new ForbiddenException('No tienes acceso a esta plataforma.');
     }
-  }
-
-  async permittedPlatformIds(user: PublicUser): Promise<string[] | null> {
-    return this.users.getPermittedPlatformIds(user);
   }
 
   // `attendance_user` solo ve los itinerarios que le asignó un

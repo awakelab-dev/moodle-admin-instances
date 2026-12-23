@@ -38,6 +38,10 @@ export async function downloadXlsx({ filename, sheetName = 'Hoja1', columns, row
     if (col.wrap) {
       sheet.getColumn(idx + 1).alignment = { wrapText: true, vertical: 'top' };
     }
+    // Para celdas Date: así Excel las ordena y filtra como fechas, no texto.
+    if (col.numFmt) {
+      sheet.getColumn(idx + 1).numFmt = col.numFmt;
+    }
   });
 
   const groupStartSet = new Set(groupStartRows || []);

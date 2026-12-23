@@ -132,6 +132,13 @@ export class UsersService {
     // en modo lectura — no tiene restricción de UserPlatformAccess como
     // "limited" (esa whitelist es para Dashboard/Cursos, no para esto).
     if (user.role === 'admin' || user.role === 'config_viewer') return null;
+    // attendance_admin/attendance_user ven SOLO Control Asistencia, nada más
+    // de Moodle Insights: nunca se les da de alta en UserPlatformAccess
+    // (esa whitelist es de Dashboard/Cursos), así que aquí deliberadamente
+    // caen al mismo camino que "limited" sin acceso — siempre lista vacía,
+    // no null. AttendanceAccessService.permittedPlatformIds tiene su propia
+    // excepción (null = sin restricción) para el módulo de asistencia en sí.
+    if (user.role === 'attendance_admin' || user.role === 'attendance_user') return [];
     const access = await this.prisma.userPlatformAccess.findMany({
       where: { userId: user.id },
       select: { platformId: true },
